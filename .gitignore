@@ -37,3 +37,6 @@ credentials.json
 service-account*.json
 *.iml
 .validation/
+
+# Local agent context is maintained outside this repository
+/AGENTS.md
