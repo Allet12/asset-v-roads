@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Asset V Roads",
+    "slug": "assetvroads",
+    "version": "0.1.0",
+    "scheme": "assetvroads",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan asset labels and capture original road evidence.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-background-task"
+    ],
+    "ios": {
+      "infoPlist": {
+        "NSCameraUsageDescription": "Capture original road and structure evidence for your selected asset.",
+        "NSLocationWhenInUseUsageDescription": "Record field GPS and reported accuracy for road observations when you request it."
+      },
+      "bundleIdentifier": "com.assetvroads.app"
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "android": {
+      "package": "com.assetvroads.app"
+    }
+  }
+}
