@@ -1,0 +1,9 @@
+import { crc32 } from './vendor/evidence-bundle.mjs';
+export async function writeStoredArchive(names:string[],read:(name:string)=>Promise<Uint8Array>,write:(bytes:Uint8Array)=>Promise<void>){
+ if(names.length>65535||new Set(names).size!==names.length)throw new Error('Invalid archive entries.');
+ const encoder=new TextEncoder();const central:Uint8Array[]=[];let offset=0,centralBytes=0;
+ for(const name of names){if(!/^[a-zA-Z0-9_.-]{1,180}$/.test(name)||name.includes('..'))throw new Error('Unsafe archive name.');const bytes=await read(name),label=encoder.encode(name);if(bytes.length>16000000||offset+bytes.length+label.length+30>0xffffffff)throw new Error('Archive size limit exceeded.');const checksum=crc32(bytes);const local=new Uint8Array(30+label.length),v=new DataView(local.buffer);v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(12,33,true);v.setUint32(14,checksum,true);v.setUint32(18,bytes.length,true);v.setUint32(22,bytes.length,true);v.setUint16(26,label.length,true);local.set(label,30);await write(local);await write(bytes);
+ const directory=new Uint8Array(46+label.length),d=new DataView(directory.buffer);d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint16(14,33,true);d.setUint32(16,checksum,true);d.setUint32(20,bytes.length,true);d.setUint32(24,bytes.length,true);d.setUint16(28,label.length,true);d.setUint32(42,offset,true);directory.set(label,46);central.push(directory);centralBytes+=directory.length;offset+=local.length+bytes.length;
+ }
+ const centralOffset=offset;for(const part of central)await write(part);const end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,names.length,true);v.setUint16(10,names.length,true);v.setUint32(12,centralBytes,true);v.setUint32(16,centralOffset,true);await write(end);
+}
