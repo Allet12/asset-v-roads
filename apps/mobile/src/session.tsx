@@ -1,4 +1,5 @@
 import { setRolePreview } from './preview-policy';
+import { lockLocalNotebook } from './local-notebook-access';
 import { useRolePreview } from './use-role-preview';
 import { disableBackgroundSync } from './background-sync';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -24,7 +25,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState('');
   const [selectedRoad, selectRoad] = useState<Road | null>(null);
-  const assign = useCallback((value: Session | null) => { if(!value||current.current?.sessionToken!==value.sessionToken)setRolePreview(null); if (!value || current.current?.user.id !== value.user.id) selectRoad(null); current.current = value; setSession(value); }, []);
+  const assign = useCallback((value: Session | null) => { if(!value||current.current?.sessionToken!==value.sessionToken){setRolePreview(null);lockLocalNotebook();} if (!value || current.current?.user.id !== value.user.id) selectRoad(null); current.current = value; setSession(value); }, []);
   const expire = useCallback((token: string) => {
     if (current.current?.sessionToken === token) { void disableBackgroundSync().catch(()=>{}); assign(null); setNotice('Your session has expired. Please sign in again.'); }
   }, [assign]);

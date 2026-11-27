@@ -14,4 +14,5 @@ export function NotebookProvider({children}:{children:ReactNode}){
  const current=state.token===token?state:{error:'Verifying encrypted notebook identity...'};
  return <Context.Provider value={{...current,retry:()=>setAttempt(value=>value+1)}}>{children}</Context.Provider>;
 }
+export function LocalNotebookProvider({owner,children}:{owner:VaultOwner;children:ReactNode}){return <Context.Provider value={{owner,error:'',retry:()=>{}}}>{children}</Context.Provider>;}
 export const useNotebook=()=>useContext(Context);

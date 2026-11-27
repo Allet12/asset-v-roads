@@ -1,0 +1,26 @@
+Android startup fix — 2026-11-27
+
+Firebase Test Lab reproduced a native launch crash before JavaScript:
+InitializationProvider -> WorkManagerInitializer -> WorkDatabase_Impl.<init>()
+NoSuchMethodException.
+
+Inference: release optimisation removed Room's reflectively loaded zero-argument
+constructor. A local Expo config plugin preserves the specific generated class
+and constructor. It adds assetv-workmanager.pro to release proguardFiles during
+prebuild; no dependency installation, broad keep rule, background-task removal,
+or disabling release optimisation is required.
+
+Validation: focused Expo-mod test checks generated rules, Gradle attachment,
+preservation of existing configuration, and idempotence. Typecheck also run.
+A signed Android release and a new Firebase Robo test are still required to
+confirm the actual startup failure is resolved. No device pass is claimed.
+
+Rebuild:
+  npx.cmd eas-cli@latest build --platform android --profile preview
+Upload the new APK to Firebase Test Lab and repeat the same Pixel 5/API 30 test.
+Do not reuse the previous APK. Retest other Android versions after startup passes.
+
+Device evidence supplied by user on 2026-11-27: Firebase Robo test passed on
+Pixel 5 / API 30 (one device), and screenshots showed the app opening. This
+supports the startup fix on that configuration; authenticated/offline workflows
+and other device configurations have not been verified by that result.

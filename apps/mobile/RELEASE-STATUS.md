@@ -1,4 +1,4 @@
-# Release status — 14 November 2026
+# Release status — 24 November 2026
 
 The parity expansion is implemented locally. It is not yet certified as a 100% replica or production-ready release. FEATURE-PARITY.md maps the source coverage to actual website workflows and identifies the remaining acceptance.
 
@@ -32,3 +32,19 @@ Test every row of FEATURE-PARITY.md on iPhone and Android with actual authorised
 - The legacy audit chain and signed bridge still need staging concurrency, transfer-limit and security testing. Stored policy settings are not evidence of implemented MFA or full security certification.
 
 npm.cmd run release:check must remain failing until real acceptance evidence exists. Record genuine results in release-acceptance.json; never fabricate evidence to satisfy a gate. Deployment, store signing/submission and production approval remain separate steps.
+
+## Offline browser expansion — 24 November 2026
+
+Prepared for both Android Chrome and iPhone Safari/Home Screen: opt-in encrypted IndexedDB storage, selected asset snapshots, original retention, passphrase-only local access and a public app-shell cache. Export preparation injects manifest/apple-touch metadata for Expo single-page output and generates a versioned worker from an exact public asset allowlist. Changing worker policy changes its cache version. No API/session/evidence-response caching or offline server impersonation is used.
+
+The focused contract suite covers passphrase recovery, encryption/proof binding, damaged entries, scope separation, concurrent generations and network-only authenticated requests. Desktop browser automation was attempted but the controlled browser could not connect/start in this environment; it is not recorded as passing. Safari and Android browser airplane-mode, reload, permission, quota and reconnected upload/sync acceptance remain mandatory. The native Android APK has a reported immediate-close fault; compilation success does not resolve it.
+
+Use the stable offline-preview alias and the acceptance sequence in README.md. Backend deployment and production release gates remain separate. No production database update was made by this browser expansion.
+
+Latest local offline validation (24 November): 101 tests passed; TypeScript passed; 98 source files passed Expo Babel transforms with no runtime import cycles. The web export completed with 56 cached public files (~1.6 MB), verified manifest/apple-touch metadata and install icons. EAS CLI access from this execution session failed before authentication could be checked, so no updated hosted deployment is claimed.
+
+## Native offline reopening expansion — 24 November 2026
+
+The source now adds offline reopening without preserving a server login: a passphrase-encrypted native profile, local route available from sign-in, explicitly encrypted asset snapshots and capture/original recovery through the existing vault. Source data keys and file journals retain their existing format. Native profile identity includes the last verified role and is scoped to API project, tenant and user. Native setup is online; local unlock/capture needs no server session. Live permissions are checked on reconnected submissions.
+
+Nine focused native profile/snapshot model tests passed at the initial checkpoint, using Node PBKDF2/AES-GCM to exercise identity binding and ciphertext corruption. The actual Expo crypto/Keychain/file adapter still needs native-device testing. @noble/hashes 1.8.0 is now installed and recorded in the lockfile. All 111 contract/model tests and TypeScript pass, including the standard PBKDF2-SHA256 vector and a comparison at the production 600,000-iteration cost. Native Expo crypto/file/Keychain behaviour still requires real-device acceptance; passing Node tests does not certify that adapter.

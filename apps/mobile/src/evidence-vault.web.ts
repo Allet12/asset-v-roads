@@ -1,33 +1,27 @@
-import { requireMutableWorkspace } from './preview-policy';
+﻿import { requireMutableWorkspace } from './preview-policy';
 import type { EvidenceFile, PendingEvidence, UploadTicket, VaultOwner } from './workflows';
-// Web preview deliberately keeps pending files in memory; no plaintext localStorage or IndexedDB queue.
-const entries = new Map<string, { record: PendingEvidence; file: EvidenceFile }>();
-const prefix = (owner: VaultOwner) => owner.project + ':' + owner.entityId + ':' + owner.userId + ':';
-export async function retainEvidence(owner: VaultOwner, assetId: string, file: EvidenceFile): Promise<PendingEvidence> {
-  requireMutableWorkspace();
-  const id = globalThis.crypto.randomUUID();
-  const record: PendingEvidence = { id, owner, assetId, originalFilename: file.originalFilename, contentType: file.contentType, sha256: file.sha256, sizeBytes: file.bytes.byteLength, kind: file.kind, createdAt: new Date().toISOString(), generation: 1, status: 'Pending' };
-  entries.set(prefix(owner) + id, { record, file: { ...file, bytes: file.bytes.slice(0) } }); return record;
-}
-export async function listPendingEvidence(owner: VaultOwner, assetId: string) { return [...entries.entries()].filter(([key, value]) => key.startsWith(prefix(owner)) && value.record.assetId === assetId && value.record.status === 'Pending').map(([, value]) => value.record); }
-export async function readPendingEvidence(owner: VaultOwner, id: string) {
-  const entry = entries.get(prefix(owner) + id); if (!entry) throw new Error('Pending evidence is unavailable.');
-  return { ...entry.file, bytes: entry.file.bytes.slice(0) };
-}
-export async function rememberEvidenceTicket(owner: VaultOwner, id: string, ticket: UploadTicket) {
-  const entry = entries.get(prefix(owner) + id); if (!entry) throw new Error('Pending evidence is unavailable.');
-  entry.record = { ...entry.record, ticket, generation: entry.record.generation + 1 }; return entry.record;
-}
-export async function acknowledgeStoredEvidence(owner: VaultOwner, id: string, receipt: Record<string, unknown>) {
-  const entry = entries.get(prefix(owner) + id);
-  if (!entry || receipt.status !== 'Stored' || receipt.sha256 !== entry.record.sha256 || receipt.asset_id !== entry.record.assetId || receipt.id !== entry.record.ticket?.evidenceId) throw new Error('A matching Stored receipt is required.');
-  new Uint8Array(entry.file.bytes).fill(0); entries.delete(prefix(owner) + id);
-}
-
+import { storedReceiptMatches } from './workflows';
+import { browserVaultFor } from './browser-vault-state.web';
+const entries=new Map<string,{record:PendingEvidence;file:EvidenceFile}>();
 const privateRecords=new Map<string,{id:string;generation:number;data:Record<string,unknown>}>();
-export async function readPrivateRecords(owner:VaultOwner){return Object.assign([...privateRecords.entries()].filter(([key])=>key.startsWith(prefix(owner))).map(([,record])=>structuredClone(record)),{unrecoverable:[] as string[]});}
+const prefix=(owner:VaultOwner)=>owner.project+':'+owner.entityId+':'+owner.userId+':';
+const uuid=/^[0-9a-f-]{36}$/i;
+async function metadata(owner:VaultOwner,id:string){const vault=await browserVaultFor(owner);if(vault){const row=await vault.readJSON('evidence-meta:'+id);const value={...row.data,generation:row.generation} as PendingEvidence;if(value.id!==id||value.owner.userId!==owner.userId||value.owner.entityId!==owner.entityId||value.owner.project!==owner.project)throw new Error('Original evidence identity mismatch.');return {vault,record:value};}const entry=entries.get(prefix(owner)+id);if(!entry)throw new Error('Pending evidence is unavailable.');return {vault:undefined,record:structuredClone(entry.record)};}
+export async function retainEvidence(owner:VaultOwner,assetId:string,file:EvidenceFile):Promise<PendingEvidence>{
+ requireMutableWorkspace();if(!uuid.test(assetId)||file.bytes.byteLength<1||file.bytes.byteLength>50*1024*1024)throw new Error('Invalid original evidence.');const id=crypto.randomUUID();const record:PendingEvidence={id,owner,assetId,originalFilename:file.originalFilename,contentType:file.contentType,sha256:file.sha256,sizeBytes:file.bytes.byteLength,kind:file.kind,createdAt:new Date().toISOString(),generation:1,status:'Pending'};
+ const vault=await browserVaultFor(owner);if(vault){await vault.writeBytes('evidence-file:'+id,file.bytes,0);await vault.writeJSON('evidence-meta:'+id,record as unknown as Record<string,unknown>,0);}else entries.set(prefix(owner)+id,{record,file:{...file,bytes:file.bytes.slice(0)}});return record;
+}
+export async function listPendingEvidence(owner:VaultOwner,assetId:string){const vault=await browserVaultFor(owner);if(vault){const rows=await vault.listJSON('evidence-meta:');if(rows.unrecoverable.length)throw new Error('Some encrypted original metadata is damaged. Its ciphertext was preserved.');return rows.items.map(row=>({...row.data,generation:row.generation} as PendingEvidence)).filter(record=>record.assetId===assetId&&record.status==='Pending');}return [...entries.entries()].filter(([key,value])=>key.startsWith(prefix(owner))&&value.record.assetId===assetId&&value.record.status==='Pending').map(([,value])=>structuredClone(value.record));}
+export async function readPendingEvidence(owner:VaultOwner,id:string){const {vault,record}=await metadata(owner,id);const retained=vault?(await vault.readBytes('evidence-file:'+id)).value:entries.get(prefix(owner)+id)!.file.bytes.slice(0);const digest=await crypto.subtle.digest('SHA-256',retained),sha256=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('');if(retained.byteLength!==record.sizeBytes||sha256!==record.sha256)throw new Error('Original evidence integrity verification failed. Nothing was sent.');return {bytes:retained,sha256,originalFilename:record.originalFilename,contentType:record.contentType,kind:record.kind};}
+export async function rememberEvidenceTicket(owner:VaultOwner,id:string,ticket:UploadTicket){requireMutableWorkspace();const {vault,record}=await metadata(owner,id);const next={...record,ticket,generation:record.generation+1};if(vault)await vault.writeJSON('evidence-meta:'+id,next as unknown as Record<string,unknown>,record.generation);else entries.get(prefix(owner)+id)!.record=next;return next;}
+export async function acknowledgeStoredEvidence(owner:VaultOwner,id:string,receipt:Record<string,unknown>){const {vault,record}=await metadata(owner,id);if(!storedReceiptMatches(record,receipt))throw new Error('A matching Stored receipt is required before removing the local original.');if(vault){await vault.writeJSON('evidence-meta:'+id,{...record,status:'Stored',generation:record.generation+1},record.generation);const original=await vault.readBytes('evidence-file:'+id);await vault.remove(original.id,original.generation);}else{new Uint8Array(entries.get(prefix(owner)+id)!.file.bytes).fill(0);entries.delete(prefix(owner)+id);}}
+export async function readPrivateRecords(owner:VaultOwner){const vault=await browserVaultFor(owner);if(vault){const result=await vault.listJSON('draft:');return Object.assign(result.items.map(row=>({...row,id:row.id.slice(6)})),{unrecoverable:result.unrecoverable.map(id=>id.slice(6))});}return Object.assign([...privateRecords.entries()].filter(([key])=>key.startsWith(prefix(owner))).map(([,record])=>structuredClone(record)),{unrecoverable:[] as string[]});}
 export async function writePrivateRecord(owner:VaultOwner,id:string,data:Record<string,unknown>,expectedGeneration:number){
- requireMutableWorkspace();
- const key=prefix(owner)+id;const current=privateRecords.get(key);if((current?.generation||0)!==expectedGeneration)throw new Error('This draft changed. Reload.');
- const record={id,generation:expectedGeneration+1,data:structuredClone(data)};privateRecords.set(key,record);return structuredClone(record);
+ requireMutableWorkspace();if(!uuid.test(id))throw new Error('Invalid notebook record ID.');const vault=await browserVaultFor(owner);if(vault){const rows=await vault.listJSON('draft:');if(rows.unrecoverable.includes('draft:'+id))throw new Error('The damaged draft was preserved.');if(!rows.items.some(row=>row.id==='draft:'+id)&&rows.items.filter(row=>!['Received','Discarded'].includes(String(row.data.state))).length+rows.unrecoverable.length>=200)throw new Error('The notebook contains 200 retained drafts.');const row=await vault.writeJSON('draft:'+id,data,expectedGeneration);return {...row,id};}
+ const key=prefix(owner)+id,current=privateRecords.get(key);if((current?.generation||0)!==expectedGeneration)throw new Error('This draft changed. Reload.');const record={id,generation:expectedGeneration+1,data:structuredClone(data)};privateRecords.set(key,record);return structuredClone(record);
+}
+export async function migrateMemoryNotebook(owner:VaultOwner){
+ requireMutableWorkspace();const vault=await browserVaultFor(owner);if(!vault)throw new Error('Unlock the browser notebook first.');
+ for(const [key,record]of privateRecords){if(!key.startsWith(prefix(owner)))continue;const id='draft:'+record.id,rows=await vault.listJSON('draft:');if(rows.unrecoverable.includes(id))throw new Error('A damaged saved draft was preserved. In-memory work was not discarded.');const existing=rows.items.find(row=>row.id===id);if(existing&&JSON.stringify(existing.data)!==JSON.stringify(record.data))throw new Error('This tab and the encrypted notebook contain different draft versions. Both were preserved.');if(!existing)await vault.writeJSON(id,record.data,0);privateRecords.delete(key);}
+ for(const [key,entry]of entries){if(!key.startsWith(prefix(owner)))continue;const id='evidence-meta:'+entry.record.id,rows=await vault.listJSON('evidence-meta:');if(rows.unrecoverable.includes(id))throw new Error('Damaged original metadata was preserved. This tab still retains its original.');const existing=rows.items.find(row=>row.id===id);if(existing){const current={...existing.data};delete current.generation;const incoming={...entry.record} as Partial<PendingEvidence>;delete incoming.generation;if(JSON.stringify(current)!==JSON.stringify(incoming))throw new Error('Original metadata differs between this tab and the notebook. Both copies were retained.');const retained=await vault.readBytes('evidence-file:'+entry.record.id);const digest=await crypto.subtle.digest('SHA-256',retained.value);const hash=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('');if(hash!==entry.record.sha256||retained.value.byteLength!==entry.record.sizeBytes)throw new Error('The encrypted original does not match this tab. Both copies were preserved.');}else{let original;try{original=await vault.readBytes('evidence-file:'+entry.record.id);}catch(error){if(!(error instanceof Error)||error.message!=='Local record is unavailable.')throw error;}if(original){const digest=await crypto.subtle.digest('SHA-256',original.value);const hash=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('');if(hash!==entry.record.sha256)throw new Error('Saved original bytes differ. Both copies were preserved.');}else await vault.writeBytes('evidence-file:'+entry.record.id,entry.file.bytes,0);await vault.writeJSON(id,entry.record as unknown as Record<string,unknown>,0);}entries.delete(key);}
 }

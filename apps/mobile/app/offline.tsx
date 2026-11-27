@@ -1,4 +1,6 @@
 import { Link } from 'expo-router';
+import { BrowserOfflineTools } from '../src/browser-offline-tools';
+import { useBrowserNotebookVersion } from '../src/use-browser-notebook-version';
 import { useEffect } from 'react';
 import { backgroundSyncStatus,enableBackgroundSync,disableBackgroundSync } from '../src/background-sync';
 import { useCallback, useRef, useState } from 'react';
@@ -13,9 +15,10 @@ import { useRemote } from '../src/use-remote';
 import { AssessmentForm } from '../src/assessment-flows';
 import { WorkspaceBack } from '../src/workspace-ui';
 export default function Offline(){
+ const vaultRevision=useBrowserNotebookVersion();
  const {session,expire}=useSession();const {owner,error,retry:retryIdentity}=useNotebook();const token=session?.sessionToken||'';const [selected,setSelected]=useState<QueuedAssessment>();const [busy,setBusy]=useState(false);const syncing=useRef(false);const [message,setMessage]=useState('');
  const load=useCallback(async()=>{if(!owner)return {items:[] as QueuedAssessment[],unrecoverable:[] as string[]};const records=await readPrivateRecords(owner);const items:QueuedAssessment[]=[];const unrecoverable=[...records.unrecoverable];for(const record of records){try{items.push(notebookRecord(record));}catch{unrecoverable.push(record.id);}}return {items,unrecoverable};},[owner]);
- const remote=useRemote('local-notebook:'+owner?.entityId,owner?token:'',load);
+ const remote=useRemote('local-notebook:'+owner?.entityId+':'+vaultRevision,owner?token:'',load);
  async function sync(record:QueuedAssessment){
   if(!owner||!record.data.submission||syncing.current)return;syncing.current=true;setBusy(true);setMessage('');
   try{
@@ -32,11 +35,12 @@ export default function Offline(){
    setMessage(text+' Original encrypted data was retained.');
   }finally{syncing.current=false;setBusy(false);remote.retry();}
  }
+ useEffect(()=>{setSelected(undefined);},[vaultRevision]);
  const [background,setBackground]=useState<{available:boolean;enabled:boolean;expiresAt?:number}>();
  useEffect(()=>{let active=true;void backgroundSyncStatus().then(value=>{if(active)setBackground(value);}).catch(()=>{});return ()=>{active=false;};},[owner]);
  async function configureBackground(enable:boolean){if(!owner||busy)return;setBusy(true);setMessage('');try{if(enable)await enableBackgroundSync(owner,token);else await disableBackgroundSync();setBackground(await backgroundSyncStatus());setMessage(enable?'Background sync enabled for already-queued observations. The OS chooses when to run; encrypted storage must be available.':'Background sync disabled. Retained drafts remain encrypted.');}catch(error){setMessage(error instanceof Error?error.message:'Could not configure background sync.');}finally{setBusy(false);}}
  const snapshot=selected?.data.form.asset as {id:string;asset_tag:string;name:string;capture_profile:string}|undefined;
- return <Page title="Encrypted drafts & sync" description="Retain fieldwork, recover drafts and explicitly confirm server receipts." notice={Platform.OS==='web'?'Browser preview stores drafts in memory only':'Encrypted on this device - background sync is optional and OS-scheduled'}><WorkspaceBack/><Card title="Background synchronisation"><Text>Optional, best-effort native background work sends only observations you have already queued. Enabling stores this session in OS-protected storage for up to 11 hours; server expiry/revocation still applies. Sign-out disables it. Original keys require an unlocked device. It does not grant engineering approval.</Text><Text>{background?.enabled?"Enabled":"Disabled"}{background?.expiresAt?" until "+new Date(background.expiresAt).toLocaleString():""}</Text><Action label="Enable background sync" disabled={busy||!owner||!background?.available||background.enabled} onPress={()=>Alert.alert("Allow background submissions?","The app will securely retain your short-lived session and send already-queued records when the OS permits. No new drafts are sent automatically.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>{void configureBackground(true);}}])}/><Action label="Disable background sync" disabled={busy} onPress={()=>{void configureBackground(false);}}/>{!background?.available&&<Text>Use a development/signed build for background tasks. Foreground sync remains available in Expo Go.</Text>}</Card>
+ return <Page title="Encrypted drafts & sync" description="Retain fieldwork, recover drafts and explicitly confirm server receipts." notice={Platform.OS==='web'?'Browser drafts: enable encrypted offline access before relying on recovery':'Encrypted on this device - background sync is optional and OS-scheduled'}><WorkspaceBack/><BrowserOfflineTools/><Card title="Background synchronisation"><Text>Optional, best-effort native background work sends only observations you have already queued. Enabling stores this session in OS-protected storage for up to 11 hours; server expiry/revocation still applies. Sign-out disables it. Original keys require an unlocked device. It does not grant engineering approval.</Text><Text>{background?.enabled?"Enabled":"Disabled"}{background?.expiresAt?" until "+new Date(background.expiresAt).toLocaleString():""}</Text><Action label="Enable background sync" disabled={busy||!owner||!background?.available||background.enabled} onPress={()=>Alert.alert("Allow background submissions?","The app will securely retain your short-lived session and send already-queued records when the OS permits. No new drafts are sent automatically.",[{text:"Cancel",style:"cancel"},{text:"Enable",onPress:()=>{void configureBackground(true);}}])}/><Action label="Disable background sync" disabled={busy} onPress={()=>{void configureBackground(false);}}/>{!background?.available&&<Text>Use a development/signed build for background tasks. Foreground sync remains available in Expo Go.</Text>}</Card>
  {!!error&&<><Text style={styles.error}>{error}</Text><Action label="Retry workspace verification" onPress={retryIdentity}/></>}
  {selected&&snapshot?<AssessmentForm key={selected.id} asset={snapshot} kind={selected.data.captureType} resume={selected} onClose={()=>{setSelected(undefined);remote.retry();}}/>:<>
  <Action label="Refresh encrypted notebook" disabled={busy} onPress={remote.retry}/>{remote.loading&&<Text>Opening notebook�</Text>}{remote.error&&<Text style={styles.error}>{remote.error}</Text>}{!!message&&<Text accessibilityRole="alert">{message}</Text>}

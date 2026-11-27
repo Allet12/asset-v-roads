@@ -1,0 +1,4 @@
+﻿{
+  "id":"/", "name":"Asset V Roads", "short_name":"Asset V Roads", "start_url":"/local-notebook", "scope":"/", "display":"standalone", "background_color":"#f5f8f7", "theme_color":"#133d35", "description":"Road fieldwork with an encrypted offline notebook.",
+  "icons":[{"src":"/pwa-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/pwa-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]
+}

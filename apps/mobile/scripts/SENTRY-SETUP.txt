@@ -1,0 +1,45 @@
+Sentry crash reporting setup
+
+The SDK is configured for Android/iOS native startup capture before JavaScript,
+plus release JavaScript errors. It is inactive without EXPO_PUBLIC_SENTRY_DSN.
+This integration does not repair the existing crash. Reporting must be verified
+on a newly built APK. Native startup failures can still prevent report delivery.
+
+1. Create a React Native project at https://sentry.io/signup/.
+2. From apps/mobile run npm.cmd install (installs SDK ~8.28.0 and updates lockfile).
+3. In the Expo project's Environment variables, choose the preview environment:
+   EXPO_PUBLIC_SENTRY_DSN: the project's public DSN
+   EXPO_PUBLIC_SENTRY_ENVIRONMENT: preview
+   SENTRY_ORG: organisation slug
+   SENTRY_PROJECT: project slug
+   SENTRY_AUTH_TOKEN: upload token, stored as sensitive/secret, never EXPO_PUBLIC.
+   Use the same nonsecret values in an ignored .env file for local config checks.
+4. Run npm.cmd run typecheck, npm.cmd test and npm.cmd run transform:check.
+5. Build with npx.cmd eas-cli@latest build --platform android --profile preview.
+   Verify build logs show successful Sentry source-map/debug-symbol uploads.
+6. Install as an update, keeping the original signing key. Do not uninstall or
+   clear app data. Open online, reproduce the crash, then reopen the app so a
+   retained native crash report can upload. Check Sentry Issues for the correct
+   package, version and stack. A startup crash may still block delivery.
+7. Optional Expo integration: Account settings > Connections > Sentry, then
+   project Configuration > Project settings > Link the Sentry project.
+
+No session replay, tracing, user identifiers or application log capture are
+configured. JavaScript reports drop user/request/extra/breadcrumb data. Native
+reports use native SDK filtering, not the JavaScript beforeSend callback;
+configure Sentry server-side data scrubbing for tokens, emails and field data.
+Do not include originals, assessment payloads or credentials in error messages.
+
+Validation status: dependency installation was blocked by sandbox network access.
+The manifest is updated, but npm install must regenerate package-lock.json before
+building or using npm ci. Runtime delivery and native prebuild remain unverified.
+
+References:
+https://docs.expo.dev/guides/using-sentry/
+https://docs.sentry.io/platforms/react-native/manual-setup/app-start-error-capture/
+
+Configured project: techguru-technologies / asset-v-roads.
+Public DSN and matching environment are now set in eas.json for preview and
+production, and in local .env for config evaluation. No auth token is included.
+Add SENTRY_AUTH_TOKEN privately to the matching EAS environment before building.
+Offline npm install was also attempted; SDK is not cached (ENOTCACHED).

@@ -1,8 +1,35 @@
-﻿{
-  "cli": { "appVersionSource": "remote" },
+{
+  "cli": {
+    "appVersionSource": "remote"
+  },
   "build": {
-    "development": { "developmentClient": true, "distribution": "internal" },
-    "preview": { "distribution": "internal", "android": { "buildType": "apk" } },
-    "production": { "autoIncrement": true }
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_SENTRY_DSN": "https://aef0bdf1906b92ac9fb631f6c564481b@o4512487483506688.ingest.de.sentry.io/4512487520469072",
+        "SENTRY_ORG": "techguru-technologies",
+        "SENTRY_PROJECT": "asset-v-roads",
+        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "preview"
+      },
+      "environment": "preview"
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_SENTRY_DSN": "https://aef0bdf1906b92ac9fb631f6c564481b@o4512487483506688.ingest.de.sentry.io/4512487520469072",
+        "SENTRY_ORG": "techguru-technologies",
+        "SENTRY_PROJECT": "asset-v-roads",
+        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "production"
+      },
+      "environment": "production"
+    }
   }
 }

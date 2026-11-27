@@ -6,3 +6,8 @@ expo-env.d.ts
 .env.*
 !.env.example
 .validation/
+
+# Local Sentry credentials and generated native options
+.sentryclirc
+sentry.properties
+sentry.options.json

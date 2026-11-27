@@ -33,6 +33,7 @@ export default function Login() {
         <Action label={busy ? 'Signing in…' : 'Sign in'} onPress={() => void submit()} disabled={busy} />
         <Text style={styles.body}>You will need to sign in again after restarting the app. Your password is never saved.</Text>
       </Card>
+      <Link href="/local-notebook" style={styles.link}>Unlock saved offline work</Link>
       <Card title="Need an account?">
         <Text style={styles.body}>Ask your administrator to invite you to the correct municipality and role. Complete the activation email before signing in here.</Text>
         <Action label="Open Asset V Roads website" onPress={() => { void Linking.openURL('https://asset-v-roads.com').catch(() => setError('Could not open the website. Open asset-v-roads.com in your browser.')); }} />

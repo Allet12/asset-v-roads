@@ -26,7 +26,7 @@ export function AssessmentFlows({asset}:{asset:Asset360}) {
  (Object.keys(labels) as CaptureKind[]).filter(value=>asset.capture_profile==='civil-structure'?value==='TMH19_STRUCTURE_INSPECTION':value!=='TMH19_STRUCTURE_INSPECTION').map(value=><Action key={value} label={labels[value]} onPress={()=>setKind(value)} />)}
  </Card>;
 }
-export function AssessmentForm({asset,kind,onClose,amend,resume}:{asset:Pick<Asset360,'id'|'asset_tag'|'name'|'capture_profile'>;kind:CaptureKind;onClose:()=>void;amend?:CaptureRecord;resume?:QueuedAssessment}) {
+export function AssessmentForm({asset,kind,onClose,amend,resume,localOnly=false}:{asset:Pick<Asset360,'id'|'asset_tag'|'name'|'capture_profile'>;kind:CaptureKind;onClose:()=>void;amend?:CaptureRecord;resume?:QueuedAssessment;localOnly?:boolean}) {
  const {session,expire}=useSession();
  const token=session?.sessionToken||'';
  const today=new Date().toISOString().slice(0,10);
@@ -47,7 +47,7 @@ export function AssessmentForm({asset,kind,onClose,amend,resume}:{asset:Pick<Ass
  type Submission={assetId:string;captureProfile:string;captureType:CaptureKind;payload:Record<string,unknown>;evidenceIds:string[];idempotencyKey:string};
  const [pending,setPending]=useState<Submission>();
  const load=useCallback((signal:AbortSignal)=>api.assetRecords(token,asset.id,'documents',signal),[token,asset.id]);
- const documents=useRemote('assessment-evidence:'+asset.id,token,load);
+ const documents=useRemote('assessment-evidence:'+asset.id,localOnly?'':token,load);
  const disabled=busy||!!pending||!!receipt;
  const field=(definition:Field)=> <Entry key={definition.key} field={definition} value={values[definition.key]||''} disabled={disabled} onChange={value=>setValues(current=>({...current,[definition.key]:value}))} />;
  async function gps(){
@@ -62,9 +62,10 @@ export function AssessmentForm({asset,kind,onClose,amend,resume}:{asset:Pick<Ass
  }
  async function localSave(){
   if(lock.current)return;lock.current=true;setBusy(true);setMessage('');
-  try{await persist('Draft');setMessage(Platform.OS==='web'?'Draft kept in browser memory only. Use the mobile app for encrypted recovery.':'Encrypted draft saved on this device. Reopen it under More > Encrypted drafts and sync.');}catch(error){setMessage(error instanceof Error?error.message:'Could not save the local draft.');}finally{lock.current=false;setBusy(false);}
+  try{await persist('Draft');setMessage(Platform.OS==='web'?'Draft saved locally. Enable and unlock the encrypted browser notebook for recovery after closing Safari.':'Encrypted draft saved on this device. Reopen it under More > Encrypted drafts and sync.');}catch(error){setMessage(error instanceof Error?error.message:'Could not save the local draft.');}finally{lock.current=false;setBusy(false);}
  }
  async function save(){
+  if(localOnly){setMessage('Reconnect and sign in as the original account to send this saved draft.');return;}
   if(lock.current)return;lock.current=true;setBusy(true);setMessage('');
   let submission=pending;
   try{
@@ -100,7 +101,7 @@ export function AssessmentForm({asset,kind,onClose,amend,resume}:{asset:Pick<Ass
  }
  const catalogue=descriptor(surface);
  return <View style={{gap:16}}><Text accessibilityRole="header" style={styles.cardTitle}>{labels[kind]}</Text>
- <Text>{asset.asset_tag} Ãƒâ€šÃ‚Â· {asset.name}</Text><Text>Online saving only. Attach originals using the asset evidence action, then refresh the list below. Use Save encrypted draft to retain incomplete work before leaving. New server submissions are retained locally before sending.</Text>
+ <Text>{asset.asset_tag} Ãƒâ€šÃ‚Â· {asset.name}</Text><Text>{localOnly?'Offline preparation only. Save explicitly before closing. Server evidence lists need a connection. ':'Server submissions need a connection. '}Attach originals using the asset evidence action, then refresh the list below. Use Save encrypted draft to retain incomplete work before leaving. New server submissions are retained locally before sending.</Text>
  {kind==='TMH9_VISUAL_DRAFT'?<>
   <Entry field={{key:'surface',label:'Observed road surface',options:['Paved','Gravel']}} value={surface} disabled={disabled} onChange={value=>{if(value){setSurface(value);setObservations({});setAttributes({});}}} />
   {field({key:'observedAt',label:'Observed date (YYYY-MM-DD)',max:10})}
@@ -111,14 +112,14 @@ export function AssessmentForm({asset,kind,onClose,amend,resume}:{asset:Pick<Ass
  </>:captureFields[kind].filter(def=>kind!=='TMH19_STRUCTURE_INSPECTION'||!['degree','extent','relevancy','urgency'].includes(def.key)||values.assessmentState==='Assessed'&&(def.key==='degree'||Number(values.degree)>0)).map(field)}
  <Text>Factual notes {kind==='TMH9_VISUAL_DRAFT'?'(10ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“2000 characters required)':''}</Text><TextInput accessibilityLabel="Factual notes" multiline style={styles.input} value={values.notes||''} maxLength={kind==='TMH19_STRUCTURE_INSPECTION'?3000:kind==='ROAD_SIGN'?1000:2000} editable={!disabled} onChangeText={notes=>setValues(current=>({...current,notes}))} />
  {kind!=='TMH9_VISUAL_DRAFT'&&!amend&&<><Action label="Capture optional device GPS" disabled={disabled} onPress={()=>{void gps();}} />{position&&<><Text>{position.latitude}, {position.longitude} Ãƒâ€šÃ‚Â· accuracy {position.accuracyM} m Ãƒâ€šÃ‚Â· {position.capturedAt}</Text><Action label="Clear GPS" disabled={disabled} onPress={()=>setPosition(undefined)} /></>}</>}
- <Text style={styles.cardTitle}>Stored original evidence</Text><Action label="Refresh evidence" disabled={disabled} onPress={documents.retry} />
+ <Text style={styles.cardTitle}>Stored original evidence</Text><Action label="Refresh evidence" disabled={disabled||localOnly} onPress={documents.retry} />
  {documents.loading&&<Text>Loading evidenceÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦</Text>}{documents.error&&<Text style={styles.error}>{documents.error}</Text>}
  {documents.data?.filter(row=>row.status==='Stored').map(row=><Action key={String(row.id)} label={(evidence.includes(String(row.id))?'Selected: ':'')+String(row.original_filename||row.kind||row.id)} disabled={disabled||!!amend} onPress={()=>setEvidence(current=>current.includes(String(row.id))?current.filter(id=>id!==row.id):current.length<12?[...current,String(row.id)]:current)} />)}
  <Text>{evidence.length} originals selected (maximum 12). TMH 9 assignment submission requires photo evidence.</Text>
  {amend&&<><Text>Original evidence links stay unchanged. The server preserves previous payloads.</Text><TextInput accessibilityLabel="Amendment reason" placeholder="Reason for correction (5Ã¢â‚¬â€œ500 characters)" style={styles.input} value={reason} maxLength={500} editable={!disabled} onChangeText={setReason}/>{!!amend.payload.position&&<Action label={removePosition?'Original GPS will be removed':'Remove incorrect original GPS'} disabled={disabled} onPress={()=>setRemovePosition(value=>!value)}/>}</>}
  {!!message&&<Text accessibilityRole="alert" style={styles.body}>{message}</Text>}
  {!amend&&!receipt&&<Action label="Save encrypted draft" disabled={busy||!!pending||!notebook.owner} onPress={()=>{void localSave();}}/>}
- {!receipt&&<Action label={busy?'SavingÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦':pending?'Retry same submission':'Save observation for review'} disabled={busy} onPress={()=>{void save();}} />}
- <Action label={receipt?'Done':'Close form'} disabled={busy} onPress={()=>receipt?onClose():Alert.alert('Leave this form?', 'Explicitly saved encrypted drafts, frozen submissions and uploaded originals remain available. Changes since your last save stay only in memory.', [{text:'Keep editing',style:'cancel'},{text:'Discard form',style:'destructive',onPress:onClose}])} />
+ {!receipt&&!localOnly&&<Action label={busy?'SavingÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦':pending?'Retry same submission':'Save observation for review'} disabled={busy} onPress={()=>{void save();}} />}
+ <Action label={receipt?'Done':'Close form'} disabled={busy} onPress={()=>receipt?onClose():Platform.OS==='web'?(globalThis.confirm('Leave this form? Only explicitly saved drafts are retained.')&&onClose()):Alert.alert('Leave this form?', 'Explicitly saved encrypted drafts, frozen submissions and uploaded originals remain available. Changes since your last save stay only in memory.', [{text:'Keep editing',style:'cancel'},{text:'Discard form',style:'destructive',onPress:onClose}])} />
  </View>;
 }

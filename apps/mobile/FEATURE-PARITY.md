@@ -1,4 +1,4 @@
-﻿# Mobile functionality coverage — 14 November 2026
+﻿# Mobile functionality coverage — 24 November 2026
 
 Target: native Asset V Roads workflows plus the existing RiskGrid RRAMS website embedded inside the app, as requested. This is an implementation inventory, not a claim of 100% tested parity.
 
@@ -23,6 +23,8 @@ The active website assigns official register engineering, VCI/VGI, costing, Form
 | Administration | Overview, organisation, users/invites/resend/suspension/session revocation, roles/permission definitions, read-only role preview, references/location coordinates, settings, GIS dataset status, integration configuration/vault secrets/probe and health | Last administrator protections, all roles, vault/probe failures; stored MFA flags do not implement MFA |
 | Offline/receipts | AES-GCM journals, OS-protected key, identity binding, explicit drafts, immutable queued retry payloads and matching server receipts | Kill/relaunch, interrupted journal, wrong identity/key loss, server accepted but response lost |
 | Background sync | Optional explicit consent; OS-protected session for up to 11 hours; already-queued records only; revoked/expired sessions rejected | Signed native build, OS scheduling, locked device, disable/logout; Expo Go does not establish background acceptance |
+| Native offline reopening | Separate passphrase-encrypted local identity, existing SecureStore-backed encrypted work, selected road/structure snapshots, native local unlock/capture after restart, original retention and explicit reconnect sync | Dependency installation, native bundle checks, Android/iPhone airplane-mode/restart and secure-key acceptance; reported APK startup crash still undiagnosed |
+| Offline web app (Android Chrome / iPhone Safari) | Cached public app shell, Home Screen manifest/icons, separate passphrase-protected IndexedDB notebook, explicit snapshots (100 assets), drafts (200 active), retained original files and local unlock without server login | Real browser/device airplane-mode and reload acceptance; same stable origin/browser required; browser eviction and forgotten passphrases cannot be recovered; live API/maps/RRAMS remain online |
 | Embedded RRAMS | Existing website, separate sign-in, trusted navigation, download/print bridges | Sign-in, map, upload, download and print checks were deferred and remain unverified |
 
 Prepared backend edits remain local. No database migration or deployment has been performed. Release gates intentionally stay unsatisfied until staging, signed builds and device evidence exist. See RELEASE-STATUS.md.
