@@ -18,5 +18,3 @@ npx.cmd expo start --lan --clear
 ```
 
 See apps/mobile/README.md, FEATURE-PARITY.md and RELEASE-STATUS.md for the implementation, limitations and outstanding acceptance. Public client connection values are intentionally client-visible. Never commit service-role credentials, private environment files, signing keys or production data.
-
-No production deployment is configured in this repository. The backend updates must be reviewed and tested with their matching database migration in isolated staging before deployment.
