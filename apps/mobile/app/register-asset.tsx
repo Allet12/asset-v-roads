@@ -1,5 +1,6 @@
+import { AppAlert as Alert } from '../src/app-alert';
 ﻿import { useCallback, useState } from 'react';
-import { Alert, Text } from 'react-native';
+import { Text } from 'react-native';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { Action, Card, Page, styles } from '../src/components';
 import { Entry } from '../src/assessment-flows';
@@ -10,13 +11,14 @@ import { can } from '../src/workflows';
 import { registerPayload, registerIsLocked, type RegisterValues } from '../src/register-fields';
 import { WorkspaceBack } from '../src/workspace-ui';
 import type { Field } from '../src/assessment-fields';
+import {ROAD_SURFACE_SUBTYPES} from '../src/vendor/assessment-surface-types.mjs';
 function Editor({asset}:{asset?:Asset360}){
  const {session,selectRoad}=useSession();const router=useRouter();const [profile,setProfile]=useState(asset?.capture_profile||'road-linear');
  const previous=asset?.domain_metadata||{};const locked=registerIsLocked(previous);
  const [values,setValues]=useState<RegisterValues>(()=>({assetTag:asset?.asset_tag||'',name:asset?.name||'',serialNumber:asset?.serial_number||'',custodian:asset?.current_custodian_name||'',condition:asset?.condition||'Unknown',...Object.fromEntries(Object.entries(previous).filter(([,value])=>value==null||typeof value!=='object').map(([key,value])=>[key,value==null?'':String(value)])),geometry:previous.geometry?JSON.stringify(previous.geometry):''}));
  const [busy,setBusy]=useState(false);const [message,setMessage]=useState('');const [saved,setSaved]=useState(false);const [uncertain,setUncertain]=useState(false);
  const disabled=busy||saved||uncertain;
- const fields:Field[]=[...(!asset?[{key:'assetTag',label:'Unique asset tag',max:90}]:[]),{key:'name',label:'Road or structure name',max:150},{key:'municipality',label:'Municipality',max:150},{key:'ward',label:'Ward',max:100},{key:'village',label:'Village or settlement',max:100},{key:'roadSurface',label:'Recorded road surface',options:['Paved','Gravel']},{key:'roadSurfaceSubtype',label:'Surface subcategory',options:values.roadSurface==='Paved'?['Block Paved','Flex Pave','Concrete']:['Earth','Ashfield','Reflect','Lock']},{key:'widthM',label:'Measured width (metres)',numeric:true},{key:'startKm',label:'Start chainage km (optional)',numeric:true},{key:'endKm',label:'End chainage km (optional)',numeric:true},{key:'classification',label:'Road classification as recorded',max:100},{key:'functionalClass',label:'Functional class as recorded',max:12},{key:'proclaimed',label:'Proclamation status',options:['Unverified','Proclaimed','Unproclaimed']},...(profile==='civil-structure'?[{key:'structureType',label:'Structure category',options:['Bridge','Major Culvert','Minor Culvert','Retaining Wall','Gantry','Tunnel','Low-Level Bridge','Low-Level River Crossing','Light Mast']}]:[]),{key:'geometry',label:'Recorded centreline GeoJSON (optional; WGS84 longitude/latitude)',max:200000}];
+ const fields:Field[]=[...(!asset?[{key:'assetTag',label:'Unique asset tag',max:90}]:[]),{key:'name',label:'Road or structure name',max:150},{key:'municipality',label:'Municipality',max:150},{key:'ward',label:'Ward',max:100},{key:'village',label:'Village or settlement',max:100},{key:'roadSurface',label:'Recorded road surface',options:['Paved','Gravel'],optionLabels:{Gravel:'Unpaved'}},{key:'roadSurfaceSubtype',label:'Surface subcategory',options:[...(ROAD_SURFACE_SUBTYPES[values.roadSurface]||[]),...(asset?(values.roadSurface==='Paved'?['Block Paved','Flex Pave','Concrete']:['Earth','Ashfield','Reflect','Lock']):[])]},{key:'widthM',label:'Measured width (metres)',numeric:true},{key:'startKm',label:'Start chainage km (optional)',numeric:true},{key:'endKm',label:'End chainage km (optional)',numeric:true},{key:'classification',label:'Road classification as recorded',max:100},{key:'functionalClass',label:'Functional class as recorded',max:12},{key:'proclaimed',label:'Proclamation status',options:['Unverified','Proclaimed','Unproclaimed']},...(profile==='civil-structure'?[{key:'structureType',label:'Structure category',options:['Bridge','Major Culvert','Minor Culvert','Retaining Wall','Gantry','Tunnel','Low-Level Bridge','Low-Level River Crossing','Light Mast']}]:[]),{key:'geometry',label:'Recorded centreline GeoJSON (optional; WGS84 longitude/latitude)',max:200000}];
  async function save(){if(disabled||!session)return;setBusy(true);setMessage('');try{
   const payload=locked?{serialNumber:values.serialNumber,custodian:values.custodian,condition:values.condition}:registerPayload(values,profile,previous,!asset);
   if(asset)await api.editAsset(session.sessionToken,asset.id,asset.revision!,payload);else await api.createAsset(session.sessionToken,payload);
