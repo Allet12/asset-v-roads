@@ -1,7 +1,7 @@
 ﻿import * as Crypto from 'expo-crypto';
 import type { NativeProfileCrypto } from './native-offline-model';
-const encode=(bytes:Uint8Array)=>Array.from(bytes,value=>value.toString(16).padStart(2,'0')).join('');
-const decode=(hex:string)=>{if(!/^[0-9a-f]+$/i.test(hex)||hex.length%2)throw new Error('Invalid encrypted profile encoding.');return Uint8Array.from(hex.match(/../g)!,value=>parseInt(value,16));};
+const encode=(bytes:Uint8Array)=>{const parts:string[]=[];for(let start=0;start<bytes.length;start+=8192)parts.push(Array.from(bytes.subarray(start,start+8192),value=>value.toString(16).padStart(2,'0')).join(''));return parts.join('');};
+const decode=(hex:string)=>{if(!/^[0-9a-f]+$/i.test(hex)||hex.length%2)throw new Error('Invalid encrypted profile encoding.');const bytes=new Uint8Array(hex.length/2);for(let i=0;i<bytes.length;i++)bytes[i]=parseInt(hex.slice(i*2,i*2+2),16);return bytes;};
 async function profileKey(passphrase:string,salt:string){const [{pbkdf2Async},{sha256}]=await Promise.all([import('@noble/hashes/pbkdf2'),import('@noble/hashes/sha256')]);const bytes=await pbkdf2Async(sha256,new TextEncoder().encode(passphrase),decode(salt),{c:600000,dkLen:32,asyncTick:8});try{return await Crypto.AESEncryptionKey.import(bytes);}finally{bytes.fill(0);}}
 export const nativeProfileCrypto:NativeProfileCrypto={
  hash:value=>Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,value),randomHex:()=>encode(Crypto.getRandomBytes(32)),

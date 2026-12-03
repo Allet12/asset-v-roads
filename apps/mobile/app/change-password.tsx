@@ -19,7 +19,7 @@ export default function ChangePassword() {
     catch (cause) { setError(errorMessage(cause)); }
     finally { setCurrent(''); setNext(''); setConfirm(''); setBusy(false); }
   }
-  return <SafeAreaView style={{ flex: 1, backgroundColor: '#f5f8f7' }}><Page title="Change password" description={session.user.mustChangePassword ? 'Your account requires a password change before you continue.' : 'Update your existing Asset V Roads password.'} notice="Account security">
+  return <SafeAreaView style={{ flex: 1, backgroundColor: '#f5f8fc' }}><Page title="Change password" description={session.user.mustChangePassword ? 'Your account requires a password change before you continue.' : 'Update your existing Asset V Roads password.'} notice="Account security">
     <Card title="Choose a new password">
       <Text style={styles.body}>Current password</Text><TextInput accessibilityLabel="Current password" value={current} onChangeText={setCurrent} secureTextEntry autoComplete="current-password" style={styles.input} editable={!busy} />
       <Text style={styles.body}>New password (12–128 characters)</Text><TextInput accessibilityLabel="New password" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" style={styles.input} editable={!busy} maxLength={128} />

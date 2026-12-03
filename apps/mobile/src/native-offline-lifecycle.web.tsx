@@ -1,1 +1,3 @@
-﻿export function NativeOfflineLifecycle(){return null;}
+﻿import { useEffect } from 'react';
+import { lockBrowserVault } from './browser-vault-state.web';
+export function NativeOfflineLifecycle(){useEffect(()=>{let leftAt:number|undefined;let timer:ReturnType<typeof setTimeout>|undefined;const change=()=>{if(document.visibilityState==='hidden'){leftAt=Date.now();timer=setTimeout(lockBrowserVault,5*60*1000);}else{if(timer)clearTimeout(timer);if(leftAt&&Date.now()-leftAt>=5*60*1000)lockBrowserVault();leftAt=undefined;}};document.addEventListener('visibilitychange',change);return ()=>{document.removeEventListener('visibilitychange',change);if(timer)clearTimeout(timer);};},[]);return null;}
