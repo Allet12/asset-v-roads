@@ -1,6 +1,7 @@
+import { AppAlert as Alert } from '../src/app-alert';
 import { OriginalEvidence } from '../src/original-evidence';
 import { useCallback, useState } from 'react';
-import { Alert, Text, TextInput } from 'react-native';
+import { Text, TextInput } from 'react-native';
 import { Link } from 'expo-router';
 import { Action, Card, Page, styles } from '../src/components';
 import { api, useSession } from '../src/session';
@@ -36,13 +37,13 @@ function EngineeringDecision({item,onChanged,ready}:{item:CaptureRecord;onChange
  {(['Approved','Rejected'] as const).map(decision=><Action key={decision} label={decision==='Approved'?'Approve assessment':'Reject assessment'} disabled={op.busy||op.uncertain||!!remote.error||remote.loading||note.trim().length<10||decision==='Approved'&&(!inspected||!reference||!item.evidence_ids.length||road&&!preview)} onPress={()=>Alert.alert('Record independent review?',decision+' will be recorded under your account. Server evidence, methodology and role checks still apply.',[{text:'Cancel',style:'cancel'},{text:'Confirm',onPress:()=>{void op.run(()=>api.reviewAssessment(token,item,session!.user.id,decision,note,reference),'Independent review recorded.',onChanged);}}])}/>)}</>}
  <OperationNotice operation={op}/>{op.uncertain&&<Action label="Reload server review state" onPress={onChanged}/>}</Card>;
 }
-export default function Reviews(){
+export default function Reviews({governedOnly=false}:{governedOnly?:boolean}){
  const {session}=useSession();const token=session?.sessionToken||'';const [mode,setMode]=useState<'requests'|'assessments'>('requests');const [offset,setOffset]=useState(0);const [status,setStatus]=useState('Pending');const [selected,setSelected]=useState<RecordData>();
  const load=useCallback((signal:AbortSignal)=>mode==='requests'?api.approvals(token,status,signal).then(items=>({items,hasNext:false})):api.captureHistory(token,offset,'',false,signal),[token,mode,offset,status]);
  const capabilityLoad=useCallback((signal:AbortSignal)=>api.mobileCapabilities(token,signal),[token]);const capability=useRemote('review-capabilities',token,capabilityLoad);
  const remote=useRemote('reviews:'+mode+':'+offset+':'+status,token,load);
- return <Page title="Reviews & approvals" description="Separate approvers review the original request and source evidence." notice="Your own submissions cannot be self-approved"><WorkspaceBack/>
- <Action label="Governed requests" onPress={()=>{setMode('requests');setOffset(0);setSelected(undefined);}}/><Action label="Assessment reviews" onPress={()=>{setMode('assessments');setOffset(0);setSelected(undefined);}}/>
+ return <Page title={governedOnly?"Approval Requests":"Reviews & approvals"} eyebrow={governedOnly?"APPROVALS WORKSPACE":undefined} description={governedOnly?"Review and decide on governed asset, assessment and register correction requests for Asset V Roads.":"Separate approvers review the original request and source evidence."} notice={governedOnly?"Governed requests raised in Asset 360, including disposal proposals, are reviewed by an authorised person. Engineering assessments follow RiskGrid RRAMS.":"Your own submissions cannot be self-approved"}><WorkspaceBack/>
+ {!governedOnly&&<><Action label="Governed requests" onPress={()=>{setMode('requests');setOffset(0);setSelected(undefined);}}/><Action label="Assessment reviews" onPress={()=>{setMode('assessments');setOffset(0);setSelected(undefined);}}/></>}
  {mode==='requests'&&['Pending','Approved','Rejected'].map(value=><Action key={value} label={value} disabled={status===value} onPress={()=>setStatus(value)}/>)}
  {!capability.data?.reviewSourceGuards&&<Text>Independent decisions are unavailable until the workspace service update is installed. You can still inspect saved records.</Text>}
  <LoadState {...remote}/>

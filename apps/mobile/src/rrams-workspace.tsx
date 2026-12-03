@@ -25,7 +25,7 @@ export default function RramsWorkspace() {
     return () => subscription.remove();
   }, [canGoBack]));
   if(preview)return <View style={{padding:24}}><Text>The independent RRAMS workspace is unavailable during the native read-only role preview.</Text><Button title="Exit preview" onPress={()=>setRolePreview(null)}/></View>;
-  return <View style={{ flex: 1, backgroundColor: '#f5f8f7' }}>
+  return <View style={{ flex: 1, backgroundColor: '#f5f8fc' }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', padding: 8 }}>
       <Button title="Back" disabled={!canGoBack} onPress={() => browser.current?.goBack()} />
       <Text accessibilityRole="header">RiskGrid RRAMS</Text>

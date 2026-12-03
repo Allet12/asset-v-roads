@@ -1,6 +1,9 @@
+import {AdministrationLanding} from '../src/administration-landing';
+import {useLocalSearchParams} from 'expo-router';
+import { AppAlert as Alert } from '../src/app-alert';
 import { EntitySettings,IntegrationSettings } from '../src/administration-extra';
-import { useCallback, useState } from 'react';
-import { Alert, Text, TextInput } from 'react-native';
+import { useCallback,useEffect, useState } from 'react';
+import { Text, TextInput } from 'react-native';
 import { Action, Card, Page, styles } from '../src/components';
 import { api, useSession } from '../src/session';
 import { useRemote } from '../src/use-remote';
@@ -9,9 +12,9 @@ import { LoadState, OperationNotice, RecordDetails, useOperation, WorkspaceBack 
 function UserEditor({item,roles,onChanged}:{item:RecordData;roles:RecordData[];onChanged:()=>void}){
  const {session}=useSession();const [role,setRole]=useState(String(item.role));const [name,setName]=useState(String(item.display_name));const op=useOperation();const token=session?.sessionToken||'';
  const confirm=(work:()=>Promise<unknown>,message:string)=>Alert.alert('Apply account change?',message,[{text:'Cancel',style:'cancel'},{text:'Confirm',onPress:()=>{void op.run(work,'Account updated.',onChanged);}}]);
- return <Card title={String(item.display_name)}><Text>{String(item.email)} � {String(item.role)} � {item.active?'Active':'Suspended'}</Text><TextInput accessibilityLabel="Display name" style={styles.input} value={name} onChangeText={setName} maxLength={120} editable={!op.busy&&!op.uncertain}/>{roles.filter(row=>row.active).map(row=><Action key={String(row.id)} label={(role===row.name?'Selected: ':'')+row.name} disabled={op.busy||op.uncertain} onPress={()=>setRole(String(row.name))}/>)}
+ return <Card title={String(item.display_name)}><Text>{String(item.email)} - {String(item.role)} - {item.active?'Active':'Suspended'}</Text><TextInput accessibilityLabel="Display name" style={styles.input} value={name} onChangeText={setName} maxLength={120} editable={!op.busy&&!op.uncertain}/>{roles.filter(row=>row.active).map(row=><Action key={String(row.id)} label={(role===row.name?'Selected: ':'')+row.name} disabled={op.busy||op.uncertain} onPress={()=>setRole(String(row.name))}/>)}
  <Action label="Save name and role" disabled={op.busy||op.uncertain||!name.trim()} onPress={()=>confirm(()=>api.updateUser(token,String(item.id),{displayName:name,role}),'Role changes replace inherited permissions. Server last-administrator checks apply.')}/>
- <Action label={item.active?'Suspend account':'Activate account'} disabled={op.busy||op.uncertain||item.id===session?.user.id} onPress={()=>confirm(()=>api.updateUser(token,String(item.id),{active:!item.active}),'Suspending revokes this user�s active sessions.')}/>
+ <Action label={item.active?'Suspend account':'Activate account'} disabled={op.busy||op.uncertain||item.id===session?.user.id} onPress={()=>confirm(()=>api.updateUser(token,String(item.id),{active:!item.active}),'Suspending revokes active sessions for this user.')}/>
  <Action label="Resend activation invitation" disabled={op.busy||op.uncertain||!item.active||!item.must_change_password} onPress={()=>confirm(()=>api.resendInvitation(token,String(item.id)),'Send a fresh activation invitation to the recorded email address?')}/><Action label="Revoke active sessions" disabled={op.busy||op.uncertain||item.id===session?.user.id} onPress={()=>confirm(()=>api.revokeUserSessions(token,String(item.id)),'This user will need to sign in again.')}/><OperationNotice operation={op}/>
  </Card>;
 }
@@ -41,11 +44,13 @@ function Settings({section,initial}:{section:string;initial:RecordData}){
  <Action label="Save settings" disabled={invalid||!Object.keys(changes).length||op.busy||op.uncertain} onPress={()=>Alert.alert('Update workspace settings?','These settings apply to your organisation. Existing server controls still govern each operation.',[{text:'Cancel',style:'cancel'},{text:'Save',onPress:()=>{void op.run(()=>api.updateSettings(session!.sessionToken,section,Object.fromEntries(Object.entries(changes).map(([key,value])=>[key,fields.find(field=>field.key===key)?.type==='number'?Number(value):value]))),'Settings saved.');}}])}/><OperationNotice operation={op}/></Card>;
 }
 export default function Administration(){
- const {session}=useSession();const token=session?.sessionToken||'';const allowed=isAdmin(session?.user.role||'');const [mode,setMode]=useState('users');const [section,setSection]=useState('verification');const [kind,setKind]=useState('departments');const [email,setEmail]=useState('');const [name,setName]=useState('');const [role,setRole]=useState('');const op=useOperation();
+ const {session}=useSession();const token=session?.sessionToken||'';const allowed=isAdmin(session?.user.role||'');const params=useLocalSearchParams<{section?:string}>();const [mode,setMode]=useState(params.section==='users'?'users':'landing');const [section,setSection]=useState('verification');const [kind,setKind]=useState('departments');const [email,setEmail]=useState('');const [name,setName]=useState('');const [role,setRole]=useState('');const op=useOperation();
  const load=useCallback(async(signal:AbortSignal)=>{if(mode==='overview')return await api.adminOverview(token,signal);if(mode==='gis')return await api.adminGis(token,signal);if(mode==='organisation')return await api.entityProfile(token,signal);if(mode==='users')return {users:await api.adminUsers(token,signal),roles:await api.adminRoles(token,signal)};if(mode==='roles')return {roles:await api.adminRoles(token,signal)};if(mode==='references')return await api.adminReferences(token,signal);if(mode==='settings')return await api.adminSettings(token,section,signal);if(mode==='integrations')return {items:await api.adminIntegrations(token,signal)};return await api.adminStatus(token,signal);},[token,mode,section]);
- const remote=useRemote('admin:'+mode+':'+section,allowed?token:'',load);
+ const remote=useRemote('admin:'+mode+':'+section,allowed&&mode!=='landing'?token:'',load);
+ useEffect(()=>{setMode(params.section==='users'?'users':'landing');},[params.section]);
  const roles=(remote.data?.roles||[]) as RecordData[];
- return <Page title="Administration" description="Organisation accounts, reference data, settings and service status." notice="Administrator-only controls; changes are audited"><WorkspaceBack/>{!allowed?<Text>Your role cannot administer this workspace.</Text>:<>
+ if(allowed&&mode==='landing')return <Page title="Administration" description="Manage municipality members, permissions and commissioning."><AdministrationLanding onOpen={(next,targetSection)=>{setMode(next);if(targetSection)setSection(targetSection);op.reset();}}/></Page>;
+ return <Page title="Administration" description="Organisation accounts, reference data, settings and service status." notice="Administrator-only controls; changes are audited"><WorkspaceBack/>{allowed&&<Action variant="secondary" label="Administration" disabled={op.busy} onPress={()=>setMode('landing')}/>}{!allowed?<Text>Your role cannot administer this workspace.</Text>:<>
  {['overview','users','roles','organisation','references','settings','gis','integrations','health'].map(value=><Action key={value} label={value} onPress={()=>{setMode(value);op.reset();}} disabled={mode===value||op.busy}/>)}
  {mode==='settings'&&Object.keys(settingFields).map(value=><Action key={value} label={value} disabled={value===section} onPress={()=>setSection(value)}/>)}
  <LoadState {...remote}/><OperationNotice operation={op}/>

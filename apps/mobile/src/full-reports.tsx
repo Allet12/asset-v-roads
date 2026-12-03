@@ -1,5 +1,8 @@
+import { AppAlert as Alert } from './app-alert';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Text } from 'react-native';
+import {Text,View,Pressable,useWindowDimensions} from 'react-native';
+import {useRouter} from 'expo-router';
+import {WebsiteIcon} from './website-icon';
 import { Action, Card, styles } from './components';
 import { api,useSession } from './session';
 import { createReportFiles } from './report-files';
@@ -11,7 +14,9 @@ const labels={network:'Road Network Register - complete',structures:'Road Struct
 type Kind=keyof typeof labels;
 const csv=(rows:unknown[][])=>formatCsv(rows,{spreadsheetSafe:true});
 const plain=(rows:unknown[][],safe=true)=>formatCsv(rows,{spreadsheetSafe:safe}).replace(/^\uFEFF/,'');
-export function FullReports(){
+export function FullReports({only,website=false}:{only?:readonly Kind[];website?:boolean}={}){
+ const displayLabels:Record<Kind,string>=website?{network:'Road Network Register',structures:'Road Structures Inventory',verification:'Road Verification Status',geojson:'Register GeoJSON',tmh9:'TMH 9 Draft Assessments',issues:'Road Issues Register',audit:'Road Evidence Audit',rrams:'RRAMS CSV preflight and handoff ZIP'}:labels;
+ const {width}=useWindowDimensions(),router=useRouter();
  const {session}=useSession();const [busy,setBusy]=useState(false);const [message,setMessage]=useState('');const current=useRef<AbortController|null>(null);const mounted=useRef(true);
  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;current.current?.abort();};},[]);
  async function generate(kind:Kind){if(current.current||!session)return;const controller=new AbortController();current.current=controller;setBusy(true);setMessage('Preparing an authorised export...');let cleanup=async()=>{};const token=session.sessionToken;const encoder=new TextEncoder();
@@ -50,5 +55,8 @@ export function FullReports(){
    if(controller.signal.aborted||!mounted.current)throw new Error('Export cancelled.');setMessage('All requested pages and record counts verified. Preparing the completed file for sharing.');await files.share(report,kind==='rrams'?'application/zip':kind==='geojson'?'application/geo+json':'text/csv');if(mounted.current)setMessage('Completed '+labels[kind]+'.');
   }catch(error){if(mounted.current)setMessage(error instanceof Error?error.message:'Report failed. No partial file was offered.');}finally{try{await cleanup();}catch{}current.current=null;if(mounted.current)setBusy(false);}
  }
- return <Card title="Website field report library"><Text>Complete register exports are explicit operations and may take several minutes. They stream pages to temporary files. Repeated/changed pages fail rather than silently producing a partial register. Issues/audit reports retain their labelled server limits.</Text>{(Object.keys(labels) as Kind[]).map(kind=><Action key={kind} label={labels[kind]} disabled={busy} onPress={()=>Alert.alert('Generate '+labels[kind]+'?','This reads authorised records and prepares a file for sharing. It does not approve, import or send records to RRAMS.',[{text:'Cancel',style:'cancel'},{text:'Generate',onPress:()=>{void generate(kind);}}])}/>)}{busy&&<Action label="Cancel report generation" onPress={()=>current.current?.abort()}/>}<Text accessibilityLiveRegion="polite" style={styles.body}>{message}</Text></Card>;
+ const confirm=(kind:Kind)=>Alert.alert('Generate '+displayLabels[kind]+'?','This reads authorised records and prepares a file for sharing. It does not approve, import or send records to RRAMS.',[{text:'Cancel',style:'cancel'},{text:'Generate',onPress:()=>{void generate(kind);}}]);
+ const entries=website?['network','verification','structures','tmh9','audit','issues'] as Kind[]:[...(only||Object.keys(labels) as Kind[])];
+ return <Card title={website?"Field report library":"Website field report library"}><Text>{website?"Field and verification reports from the records captured here.":"Complete register exports are explicit operations and may take several minutes. They stream pages to temporary files. Repeated/changed pages fail rather than silently producing a partial register. Issues/audit reports retain their labelled server limits."}</Text><View style={{flexDirection:website?'row':'column',flexWrap:website?'wrap':'nowrap',gap:10}}>{entries.map(kind=>website?<Pressable key={kind} accessibilityRole="button" accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>kind==='audit'?router.push('/reports?section=audit'):confirm(kind)} style={{flexGrow:1,flexBasis:width>1300?'30%':'45%',borderWidth:1,borderColor:'#dce9ed',backgroundColor:'#f8fbfd',flexDirection:'row',alignItems:'center',gap:12,paddingVertical:18,paddingHorizontal:14,minHeight:73,borderRadius:10,opacity:busy?.45:1}}><WebsiteIcon name="file" size={18}/><Text style={{flex:1,color:'#1c465b',fontWeight:'700',fontSize:12}}>{kind==='audit'?'Audit evidence pack':displayLabels[kind]}</Text><Text style={{color:'#058ca4',fontSize:17}}>{'\u2197'}</Text></Pressable>:<Action key={kind} label={displayLabels[kind]} disabled={busy} onPress={()=>confirm(kind)}/>)}</View>{busy&&<Action label="Cancel report generation" onPress={()=>current.current?.abort()}/>}<Text accessibilityLiveRegion="polite" style={styles.body}>{message}</Text></Card>;
+
 }

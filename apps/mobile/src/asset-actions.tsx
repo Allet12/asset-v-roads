@@ -14,7 +14,7 @@ type Mode = 'verify' | 'position' | 'pack' | 'upload';
 function Check({ label, checked, onChange, disabled = false }: { label: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
   return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}><Text style={[styles.body, { flex: 1 }]}>{label}</Text><Switch disabled={disabled} accessibilityLabel={label} value={checked} onValueChange={onChange} /></View>;
 }
-export function AssetActions({ asset, onChanged }: { asset: Asset360; onChanged: () => void }) {
+export function AssetActions({ asset, onChanged, evidenceOnly=false }: { asset: Asset360; onChanged: () => void;evidenceOnly?:boolean }) {
   const { session, expire } = useSession();
   const token = session?.sessionToken || '';
   const [mode, setMode] = useState<Mode | null>(null);
@@ -152,14 +152,14 @@ export function AssetActions({ asset, onChanged }: { asset: Asset360; onChanged:
   }
   const titles = { verify: 'Verify asset', position: 'Capture position', pack: 'Generate evidence pack', upload: 'Original evidence' };
   return <>
-    <Action label="Verify asset" disabled={!writable} onPress={() => open('verify')} />
-    <Action label="Capture position" disabled={!writable} onPress={() => open('position')} />
-    <Action label="Generate evidence pack" disabled={!canGeneratePack(user)} onPress={() => open('pack')} />
+    {!evidenceOnly&&<Action label="Verify asset" disabled={!writable} onPress={() => open('verify')} />}
+    {!evidenceOnly&&<Action label="Capture position" disabled={!writable} onPress={() => open('position')} />}
+    {!evidenceOnly&&<Action label="Generate evidence pack" disabled={!canGeneratePack(user)} onPress={() => open('pack')} />}
     <Action label="Add original evidence" disabled={!uploadable} onPress={() => open('upload')} />
-    {!writable && <Text style={styles.body}>Your assigned role does not permit field verification or position capture.</Text>}
-    {!canGeneratePack(user) && <Text style={styles.body}>Evidence report generation requires the assigned audit/report permission.</Text>}
+    {!evidenceOnly&&!writable && <Text style={styles.body}>Your assigned role does not permit field verification or position capture.</Text>}
+    {!evidenceOnly&&!canGeneratePack(user) && <Text style={styles.body}>Evidence report generation requires the assigned audit/report permission.</Text>}
     <Modal visible={mode !== null} onRequestClose={close} animationType="slide" presentationStyle="pageSheet">
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#f5f8f7' }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: '#f5f8fc' }}>
         <ScrollView automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.content, { paddingBottom: 40 }]} keyboardShouldPersistTaps="handled">
           <Text accessibilityRole="header" style={styles.title}>{mode ? titles[mode] : ''}</Text>
           <Text style={styles.body}>{asset.asset_tag} · {asset.name}</Text>

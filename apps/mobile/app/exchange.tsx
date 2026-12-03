@@ -1,5 +1,6 @@
+import { AppAlert as Alert } from '../src/app-alert';
 import { useCallback,useState } from 'react';
-import { Alert,Text } from 'react-native';
+import { Text } from 'react-native';
 import { Action,Card,Page } from '../src/components';
 import { api,useSession } from '../src/session';
 import { useRemote } from '../src/use-remote';
