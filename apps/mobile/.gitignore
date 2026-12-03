@@ -11,3 +11,6 @@ expo-env.d.ts
 .sentryclirc
 sentry.properties
 sentry.options.json
+
+# Supabase CLI machine-local project metadata
+supabase/.temp/
