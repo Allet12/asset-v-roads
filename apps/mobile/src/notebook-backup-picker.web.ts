@@ -1,0 +1,2 @@
+import * as Documents from 'expo-document-picker';
+export async function pickNotebookBackup(){const response=await Documents.getDocumentAsync({type:'application/json',multiple:false});if(response.canceled||!response.assets[0])return null;const file=response.assets[0].file;if(!file)throw Error('The selected encrypted backup could not be read.');if(file.size>60*1024*1024)throw Error('Select an encrypted notebook backup under 60 MB.');return file.text();}

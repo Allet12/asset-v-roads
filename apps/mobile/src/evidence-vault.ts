@@ -1,3 +1,5 @@
+import {notifyRoadMetadataChanged} from './road-metadata-events';
+import {roadMetadataRecord} from './road-metadata-queue';
 import { requireMutableWorkspace } from './preview-policy';
 import { recoverPrivateJournals } from './notebook-journal';
 import * as Crypto from 'expo-crypto';
@@ -5,14 +7,17 @@ import * as SecureStore from 'expo-secure-store';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { EvidenceFile, PendingEvidence, UploadTicket, VaultOwner } from './workflows';
 import { storedReceiptMatches } from './workflows';
+import {backupJsonEntry,backupJson,encodeBackupBytes,decodeBackupBytes,type NotebookBackup,type BackupEntry} from './notebook-backup-model';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const keyCreation = new Map<string, Promise<void>>();
+const restoringScopes=new Set<string>();
 function checkOwner(owner: VaultOwner) { if (!uuid.test(owner.userId) || !uuid.test(owner.entityId) || !owner.project.startsWith('https://')) throw new Error('A verified workspace identity is required for encrypted evidence.'); }
 async function context(owner: VaultOwner) {
   checkOwner(owner);
   const scope = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, owner.project.replace(/\/$/, '') + ':' + owner.entityId + ':' + owner.userId);
+  if(restoringScopes.has(scope))throw new Error('Encrypted notebook restoration is in progress. Retry after it finishes.');
   const directory = new Directory(Paths.document, 'asset-v-evidence-v1', scope);
   const slot = 'assetv-evidence-' + scope;
   let hex = await SecureStore.getItemAsync(slot);
@@ -60,7 +65,7 @@ async function journal(owner: VaultOwner, record: PendingEvidence) {
   const bytes = await sealed.combined();
   if (!(bytes instanceof Uint8Array)) throw new Error('Encrypted metadata was not returned.');
   const output = new File(ctx.directory, record.id + '.' + Crypto.randomUUID() + '.meta');
-  output.create(); output.write(bytes);
+  output.create(); await output.write(bytes);
 }
 export async function retainEvidence(owner: VaultOwner, assetId: string, file: EvidenceFile): Promise<PendingEvidence> {
   requireMutableWorkspace();
@@ -71,7 +76,7 @@ export async function retainEvidence(owner: VaultOwner, assetId: string, file: E
   const sealed = await Crypto.aesEncryptAsync(file.bytes, ctx.key, { additionalData: binding(ctx.scope, id, 'original') });
   const encrypted = await sealed.combined();
   if (!(encrypted instanceof Uint8Array)) throw new Error('Evidence encryption did not return ciphertext.');
-  const output = new File(ctx.directory, id + '.bin'); output.create(); output.write(encrypted);
+  const output = new File(ctx.directory, id + '.bin'); output.create(); await output.write(encrypted);
   await journal(owner, record);
   return record;
 }
@@ -133,7 +138,7 @@ export async function writePrivateRecord(owner:VaultOwner,id:string,data:Record<
   const record={id,generation:expectedGeneration+1,data};const bytes=encoder.encode(JSON.stringify(record));
   if(bytes.length>512*1024)throw new Error('This draft exceeds the encrypted notebook size limit.');
   const sealed=await Crypto.aesEncryptAsync(bytes,ctx.key,{additionalData:binding(ctx.scope,id,'field-draft')});const encrypted=await sealed.combined();if(!(encrypted instanceof Uint8Array))throw new Error('Draft encryption failed.');
-  const file=new File(ctx.directory,id+'.'+Crypto.randomUUID()+'.draft');file.create();file.write(encrypted);return record;
+  const file=new File(ctx.directory,id+'.'+Crypto.randomUUID()+'.draft');file.create();await file.write(encrypted);return record;
  }finally{privateWriters.delete(lock);}
 }
 
@@ -144,6 +149,39 @@ export async function readOfflineAssetRecords(owner:VaultOwner){
 }
 export async function writeOfflineAssetRecord(owner:VaultOwner,id:string,data:Record<string,unknown>,expectedGeneration:number){
  requireMutableWorkspace();if(!uuid.test(id))throw new Error('Invalid saved asset ID.');const ctx=await context(owner),lock=ctx.scope+':offline-asset:'+id;if(privateWriters.has(lock))throw new Error('This asset snapshot is already being saved.');privateWriters.add(lock);
- try{const records=await readOfflineAssetRecords(owner);if(records.unrecoverable.includes(id))throw new Error('Damaged saved geometry was preserved.');const current=records.find(row=>row.id===id);if((current?.generation||0)!==expectedGeneration)throw new Error('Saved asset changed. Refresh before saving it again.');if(!current&&records.length+records.unrecoverable.length>=100)throw new Error('Save at most 100 selected assets for offline work.');const record={id,generation:expectedGeneration+1,data};const plain=encoder.encode(JSON.stringify(record));if(plain.length>512*1024)throw new Error('This asset snapshot exceeds the 512 KB encrypted record limit.');const sealed=await Crypto.aesEncryptAsync(plain,ctx.key,{additionalData:binding(ctx.scope,id,'offline-asset')});const encrypted=await sealed.combined();if(!(encrypted instanceof Uint8Array))throw new Error('Asset snapshot encryption failed.');const file=new File(ctx.directory,id+'.'+Crypto.randomUUID()+'.snapshot');file.create();file.write(encrypted);return record;}finally{privateWriters.delete(lock);}
+ try{const records=await readOfflineAssetRecords(owner);if(records.unrecoverable.includes(id))throw new Error('Damaged saved geometry was preserved.');const current=records.find(row=>row.id===id);if((current?.generation||0)!==expectedGeneration)throw new Error('Saved asset changed. Refresh before saving it again.');if(!current&&records.length+records.unrecoverable.length>=100)throw new Error('Save at most 100 selected assets for offline work.');const record={id,generation:expectedGeneration+1,data};const plain=encoder.encode(JSON.stringify(record));if(plain.length>512*1024)throw new Error('This asset snapshot exceeds the 512 KB encrypted record limit.');const sealed=await Crypto.aesEncryptAsync(plain,ctx.key,{additionalData:binding(ctx.scope,id,'offline-asset')});const encrypted=await sealed.combined();if(!(encrypted instanceof Uint8Array))throw new Error('Asset snapshot encryption failed.');const file=new File(ctx.directory,id+'.'+Crypto.randomUUID()+'.snapshot');file.create();await file.write(encrypted);return record;}finally{privateWriters.delete(lock);}
 }
 export async function readAllPendingEvidence(owner:VaultOwner){const ctx=await context(owner),ids=new Set(ctx.directory.list().filter(item=>item instanceof File&&item.name.endsWith('.meta')).map(item=>item.name.split('.')[0]).filter(id=>uuid.test(id)));const records:PendingEvidence[]=[],unrecoverable:string[]=[];for(const id of ids){try{const {record}=await metadata(owner,id);if(record.status==='Pending')records.push(record);}catch{unrecoverable.push(id);}}return Object.assign(records,{unrecoverable});}
+
+export async function readRoadMetadataRecords(owner:VaultOwner){const ctx=await context(owner),entries=ctx.directory.list().filter((item):item is File=>item instanceof File&&item.name.endsWith('.roadmeta')&&uuid.test(item.name.split('.')[0]));return recoverPrivateJournals(entries.map(file=>({id:file.name.split('.')[0],open:async()=>{const id=file.name.split('.')[0],plain=await Crypto.aesDecryptAsync(Crypto.AESSealedData.fromCombined(await file.bytes()),ctx.key,{additionalData:binding(ctx.scope,id,'road-metadata'),output:'bytes'});if(!(plain instanceof Uint8Array))throw Error('Queued road update could not be authenticated.');return JSON.parse(decoder.decode(plain));}})));}
+export async function writeRoadMetadataRecord(owner:VaultOwner,id:string,data:Record<string,unknown>,expectedGeneration:number){requireMutableWorkspace();if(!uuid.test(id))throw Error('Invalid queued road-update identity.');roadMetadataRecord({id,generation:expectedGeneration+1,data});const ctx=await context(owner),lock=ctx.scope+':road-metadata:'+id;if(privateWriters.has(lock))throw Error('This road update is already being saved.');privateWriters.add(lock);try{const rows=await readRoadMetadataRecords(owner);if(rows.unrecoverable.includes(id))throw Error('The damaged road update was preserved.');const current=rows.find(row=>row.id===id);if((current?.generation||0)!==expectedGeneration)throw Error('This road update changed. Refresh before retrying.');if(!current&&rows.filter(row=>row.data.state!=='Received').length+rows.unrecoverable.length>=100)throw Error('The device contains 100 pending road updates. Synchronise them before adding more.');const record={id,generation:expectedGeneration+1,data},plain=encoder.encode(JSON.stringify(record));if(plain.length>512*1024)throw Error('Queued road update exceeds the encrypted record limit.');const sealed=await Crypto.aesEncryptAsync(plain,ctx.key,{additionalData:binding(ctx.scope,id,'road-metadata')}),bytes=await sealed.combined();if(!(bytes instanceof Uint8Array))throw Error('Queued road-update encryption failed.');const file=new File(ctx.directory,id+'.'+Crypto.randomUUID()+'.roadmeta');file.create();await file.write(bytes);notifyRoadMetadataChanged();return record;}finally{privateWriters.delete(lock);}}
+
+export async function exportNotebookEntries(owner:VaultOwner):Promise<BackupEntry[]>{
+ const ctx=await context(owner),drafts=await readPrivateRecords(owner),assets=await readOfflineAssetRecords(owner),updates=await readRoadMetadataRecords(owner);
+ if(drafts.unrecoverable.length||assets.unrecoverable.length||updates.unrecoverable.length)throw Error('Some encrypted records could not be authenticated. Their bytes were preserved; no incomplete backup was exported.');
+ const entries=[...drafts.map(row=>backupJsonEntry('draft:'+row.id,row.data)),...assets.map(row=>backupJsonEntry('asset:'+row.id,row.data)),...updates.map(row=>backupJsonEntry('road-meta:'+row.id,row.data))];
+ const ids=new Set(ctx.directory.list().filter(item=>item instanceof File&&item.name.endsWith('.meta')).map(item=>item.name.split('.')[0]).filter(id=>uuid.test(id))),generations=new Map<string,number>();
+ for(const id of ids){const {record}=await metadata(owner,id);generations.set(id,record.generation);entries.push(backupJsonEntry('evidence-meta:'+id,record));const file=new File(ctx.directory,id+'.bin');if(file.exists){const original=await readPendingEvidence(owner,id);entries.push({id:'evidence-file:'+id,hex:encodeBackupBytes(new Uint8Array(original.bytes))});}else if(record.status==='Pending')throw Error('An original photograph is missing. No incomplete backup was exported.');}
+ if(ctx.directory.list().some(item=>item instanceof File&&item.name.endsWith('.bin')&&!ids.has(item.name.split('.')[0])))throw Error('An original file has no recoverable manifest. Its bytes were preserved.');
+ const latestDrafts=await readPrivateRecords(owner),latestAssets=await readOfflineAssetRecords(owner),latestUpdates=await readRoadMetadataRecords(owner),signature=(rows:{id:string;generation:number}[])=>JSON.stringify(rows.map(row=>[row.id,row.generation]).sort());
+ if(latestDrafts.unrecoverable.length||latestAssets.unrecoverable.length||signature(drafts)!==signature(latestDrafts)||signature(assets)!==signature(latestAssets)||latestUpdates.unrecoverable.length||signature(updates)!==signature(latestUpdates))throw Error('The notebook changed during backup. Wait for saving or synchronisation to finish and retry.');
+ const latestIds=new Set(ctx.directory.list().filter(item=>item instanceof File&&item.name.endsWith('.meta')).map(item=>item.name.split('.')[0]).filter(id=>uuid.test(id)));
+ if(latestIds.size!==ids.size||[...latestIds].some(id=>!ids.has(id)))throw Error('Original evidence changed during backup. Retry after synchronisation finishes.');
+ for(const id of ids)if((await metadata(owner,id)).record.generation!==generations.get(id))throw Error('Original evidence changed during backup. Retry after synchronisation finishes.');
+ return entries;
+}
+export async function restoreNotebookEntries(owner:VaultOwner,backup:NotebookBackup,check:()=>void=()=>{}){
+ requireMutableWorkspace();if(owner.project.replace(/\/$/,'')!==backup.owner.project.replace(/\/$/,'')||owner.userId!==backup.owner.userId||owner.entityId!==backup.owner.entityId)throw Error('Backup ownership does not match.');
+ const ctx=await context(owner);if(ctx.directory.list().length)throw Error('This account already has notebook records on this device. Restoration will not overwrite them.');
+ restoringScopes.add(ctx.scope);const staging=new Directory(Paths.document,'asset-v-evidence-v1',ctx.scope+'-restore-'+Crypto.randomUUID());staging.create();
+ try{for(const entry of backup.entries){const [kind,id]=entry.id.split(':');let data:Uint8Array,aadKind:string,name:string;
+   if(kind==='evidence-file'){data=decodeBackupBytes(entry.hex);aadKind='original';name=id+'.bin';}
+   else if(kind==='evidence-meta'){data=encoder.encode(JSON.stringify({...backupJson(entry),owner:{...owner},generation:1}));aadKind='metadata';name=id+'.'+Crypto.randomUUID()+'.meta';}
+   else {data=encoder.encode(JSON.stringify({id,generation:1,data:backupJson(entry)}));aadKind=kind==='draft'?'field-draft':kind==='road-meta'?'road-metadata':'offline-asset';name=id+'.'+Crypto.randomUUID()+(kind==='draft'?'.draft':kind==='road-meta'?'.roadmeta':'.snapshot');}
+   const sealed=await Crypto.aesEncryptAsync(data,ctx.key,{additionalData:binding(ctx.scope,id,aadKind)}),bytes=await sealed.combined();if(!(bytes instanceof Uint8Array))throw Error('Backup encryption failed.');const file=new File(staging,name);file.create();await file.write(bytes);
+   const readback=await Crypto.aesDecryptAsync(Crypto.AESSealedData.fromCombined(await file.bytes()),ctx.key,{additionalData:binding(ctx.scope,id,aadKind),output:'bytes'});if(!(readback instanceof Uint8Array)||readback.length!==data.length||readback.some((value,index)=>value!==data[index]))throw Error('Encrypted restore did not pass device readback.');
+  }
+  requireMutableWorkspace();check();if(ctx.directory.list().length)throw Error('The notebook changed during restore. Existing records were preserved.');
+  ctx.directory.delete();await staging.move(ctx.directory);if(!ctx.directory.exists||ctx.directory.list().length!==backup.entries.length)throw Error('Restored notebook could not be confirmed. Keep the original backup.');
+ }finally{restoringScopes.delete(ctx.scope);}
+}

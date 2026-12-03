@@ -6,7 +6,15 @@ async function change(store:string,work:(object:IDBObjectStore,abort:(message:st
 export const webVaultDatabase:VaultDatabase={
  header:id=>read<VaultHeader|undefined>('headers',id),headers:()=>read<VaultHeader[]>('headers'),
  addHeader:value=>change('headers',object=>{object.add(value);}),
+ replaceHeader:(value,expected)=>change('headers',(object,abort)=>{const request=object.get(value.id);request.onsuccess=()=>{const current=request.result as VaultHeader|undefined;if(!current||current.scope!==value.scope||(current.automatic?.generation||0)!==expected){abort('Offline access changed in another tab. Retry after signing in.');return;}object.put(value);};}),
  rows:scope=>read<VaultRow[]>('rows',scope,'scope'),row:key=>read<VaultRow|undefined>('rows',key),
  compareWrite:(value,expected)=>change('rows',(object,abort)=>{const request=object.get(value.key);request.onsuccess=()=>{const current=request.result as VaultRow|undefined;if((current?.generation||0)!==expected){abort('This local record changed in another tab. Reload before editing.');return;}object.put(value);};}),
  compareDelete:(key,expected)=>change('rows',(object,abort)=>{const request=object.get(key);request.onsuccess=()=>{const current=request.result as VaultRow|undefined;if(current?.generation!==expected){abort('The original changed. Its encrypted bytes were preserved.');return;}object.delete(key);};})
 };
+// Commit authenticated rows atomically, without replacing access keys or wrappers.
+export async function restoreEmptyWebRows(scope:string,rows:VaultRow[],check:()=>void){
+ const db=await database();return new Promise<void>((resolve,reject)=>{const tx=db.transaction('rows','readwrite'),store=tx.objectStore('rows');let reason='Encrypted restore failed. Existing records were preserved.';
+ tx.oncomplete=()=>resolve();tx.onabort=()=>reject(new Error(reason));tx.onerror=()=>{};
+ const count=store.index('scope').count(scope);count.onsuccess=()=>{try{check();if(count.result)throw Error('This account already has notebook records on this device. Restoration will not overwrite them.');for(const row of rows){if(row.scope!==scope||row.key!==scope+':'+row.id||row.generation!==1)throw Error('Restored row ownership is invalid.');store.add(row);}}catch(error){reason=error instanceof Error?error.message:reason;tx.abort();}};
+ });
+}
