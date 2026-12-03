@@ -7,7 +7,7 @@ const safe=(v:unknown)=>typeof v==='string'?v.trim():'';
 const finite=(v:unknown,min:number,max:number)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 const integer=(v:unknown,min:number,max:number)=>Number.isInteger(v)&&finite(v,min,max);
 const optionalCoord=(v:unknown,min:number,max:number)=>v===null||v===undefined||finite(v,min,max);
-export const CAPTURE_KINDS=['TRAFFIC_COUNT','ROAD_SIGN','TMH19_STRUCTURE_INSPECTION'] as const;
+export const CAPTURE_KINDS=['TRAFFIC_COUNT','ROAD_SIGN','TMH19_STRUCTURE_INSPECTION','ROAD_SURFACE_REASSESSMENT','ROAD_STATUS_REASSESSMENT'] as const;
 export function validateFieldCapture(type:string,payload:any,profile:string):string|null{
  if(!CAPTURE_KINDS.includes(type as any))return 'UNKNOWN_FIELD_CAPTURE';
  if(!payload||typeof payload!=='object'||Array.isArray(payload))return 'INVALID_FIELD_PAYLOAD';
@@ -23,12 +23,90 @@ export function validateFieldCapture(type:string,payload:any,profile:string):str
     Date.parse(p.capturedAt)>Date.now()+5*60*1000||
     Date.parse(p.capturedAt)<Date.now()-24*3600*1000)
     return 'INVALID_DEVICE_GPS_PROVENANCE';
-  if(type==='ROAD_SIGN'&&
+  if((type==='ROAD_SIGN'||(type==='TRAFFIC_COUNT'&&(d.latitude!=null||d.longitude!=null)))&&
     (d.latitude!==p.latitude||d.longitude!==p.longitude))
-    return 'ROAD_SIGN_POSITION_CONFLICT';
+    return type==='ROAD_SIGN'?'ROAD_SIGN_POSITION_CONFLICT':'TRAFFIC_COUNT_POSITION_CONFLICT';
+ }
+
+ // GeoForm-style observed segment statuses. These are field evidence, not a deletion,
+ // RRAMS classification overwrite, or an independent engineering approval.
+ if(type==='ROAD_STATUS_REASSESSMENT'){
+  if(profile!=='road-linear')return 'ROAD_ASSET_REQUIRED';
+  const allowed=['segmentStatus','observedAt','assessor','direction','notes','startKm','endKm','gps'];
+  if(Object.keys(d).some(k=>!allowed.includes(k)))return 'UNSUPPORTED_STATUS_REASSESSMENT_FIELD';
+  // 5 (Upgrade to Paved) must use the photographed, signed RRAMS paving path.
+  // "" / Remove response clears the client selection and is never stored as a capture.
+  if(!['1','2','3','4','6','7','8','9','10'].includes(d.segmentStatus))
+   return 'INVALID_ROAD_SEGMENT_STATUS';
+  if(!['N','S','E','W'].includes(d.direction))return 'INVALID_ROAD_REASSESSMENT_DIRECTION';
+  if(!dateOk(d.observedAt)||safe(d.assessor).length<2||safe(d.assessor).length>100)
+   return 'INVALID_ROAD_REASSESSMENT_OBSERVATION';
+  if((d.startKm!=null||d.endKm!=null)&&
+    (!finite(d.startKm,0,1000)||!finite(d.endKm,0,1000)||d.endKm<=d.startKm))
+   return 'INVALID_ROAD_REASSESSMENT_CHAINAGE';
+  if(d.notes!=null&&(typeof d.notes!=='string'||d.notes.length>2000))
+   return 'INVALID_ROAD_REASSESSMENT_NOTES';
+  if(d.gps!=null){
+   const p=d.gps;
+   if(typeof p!=='object'||Array.isArray(p)||
+    Object.keys(p).some(k=>!['latitude','longitude','accuracyM','recordedAt'].includes(k))||
+    !finite(p.latitude,-90,90)||!finite(p.longitude,-180,180)||
+    !finite(p.accuracyM,0,5000)||typeof p.recordedAt!=='string'||
+    Number.isNaN(Date.parse(p.recordedAt))||
+    Date.parse(p.recordedAt)>Date.now()+5*60*1000)
+    return 'INVALID_ROAD_REASSESSMENT_GPS';
+  }
+  return null;
+ }
+ if(type==='ROAD_SURFACE_REASSESSMENT'){
+  if(profile!=='road-linear')return 'ROAD_ASSET_REQUIRED';
+  const allowed=['previousSurface','previousSubtype','newSurface','surfaceSubtype',
+   'tmh18SurfaceType','tmh18SegmentStatus','changeExtent','startKm','endKm','observedAt','surfaceDate',
+   'baseDate','assessor','lanes','shoulders','roadType','terrain','direction','notes','gps'];
+  if(Object.keys(d).some(k=>!allowed.includes(k)))return 'UNSUPPORTED_SURFACE_REASSESSMENT_FIELD';
+  if(d.previousSurface!=='Gravel'||d.newSurface!=='Paved'||d.tmh18SegmentStatus!=='5')return 'INVALID_SURFACE_TRANSITION';
+  const subtypes:{[key:string]:string[]}={
+   'Flexible Pavement':['FLEX'],'Block pavement':['BLOC'],
+   'Concrete pavement':['CJP','DJP','CRC','UTCP']
+  };
+  if(!subtypes[d.surfaceSubtype]?.includes(d.tmh18SurfaceType))return 'INVALID_PAVED_SURFACE_TYPE';
+  if(!['Full','Partial'].includes(d.changeExtent)||
+   !finite(d.startKm,0,1000)||!finite(d.endKm,0,1000)||d.endKm<=d.startKm)
+   return 'INVALID_REASSESSMENT_CHAINAGE';
+  if(!dateOk(d.observedAt)||safe(d.assessor).length<2||safe(d.assessor).length>100)
+   return 'INVALID_REASSESSMENT_OBSERVATION';
+  if(d.surfaceDate!=null&&d.surfaceDate!==''&&(!dateOk(d.surfaceDate)||d.surfaceDate>d.observedAt))
+   return 'INVALID_REASSESSMENT_SURFACE_DATE';
+  if(d.baseDate!=null&&d.baseDate!==''&&(!dateOk(d.baseDate)||d.baseDate>d.observedAt))
+   return 'INVALID_REASSESSMENT_BASE_DATE';
+  if(d.previousSubtype!=null&&(typeof d.previousSubtype!=='string'||d.previousSubtype.length>80))
+   return 'INVALID_REASSESSMENT_PRIOR_SUBTYPE';
+  if(d.lanes!=null&&!integer(d.lanes,1,99))return 'INVALID_REASSESSMENT_LANES';
+  if(d.shoulders!=null&&!integer(d.shoulders,0,9))return 'INVALID_REASSESSMENT_SHOULDERS';
+  if(d.roadType!=null&&d.roadType!==''&&!/^(S2U|S2P|N2U|N2P|D[1-9]P)$/.test(d.roadType))
+   return 'INVALID_REASSESSMENT_ROAD_TYPE';
+  if(d.terrain!=null&&!['','F','R','M'].includes(d.terrain))return 'INVALID_REASSESSMENT_TERRAIN';
+  if(d.direction!=null&&!['','N','S','E','W'].includes(d.direction))return 'INVALID_REASSESSMENT_DIRECTION';
+  if(d.notes!=null&&(typeof d.notes!=='string'||d.notes.length>2000))
+   return 'INVALID_REASSESSMENT_NOTES';
+  if(d.gps!=null){
+   const p=d.gps;
+   if(typeof p!=='object'||Array.isArray(p)||
+    Object.keys(p).some(k=>!['latitude','longitude','accuracyM','recordedAt'].includes(k))||
+    !finite(p.latitude,-90,90)||!finite(p.longitude,-180,180)||
+    !finite(p.accuracyM,0,5000)||typeof p.recordedAt!=='string'||
+    Number.isNaN(Date.parse(p.recordedAt))||
+    Date.parse(p.recordedAt)>Date.now()+5*60*1000)
+    return 'INVALID_REASSESSMENT_GPS';
+  }
+  return null;
  }
  if(type==='TRAFFIC_COUNT'){
   if(profile!=='road-linear')return 'ROAD_ASSET_REQUIRED';
+  // Older observations may have no coordinates. Any supplied location must be a complete pair.
+  if((d.latitude!=null||d.longitude!=null)&&
+    (!finite(d.latitude,-90,90)||!finite(d.longitude,-180,180)))
+   return 'INVALID_TRAFFIC_COUNT_LOCATION';
   if(!dateOk(d.countDate)||!safe(d.counter)||safe(d.counter).length<2||
     safe(d.station).length>80||!['Manual','Automatic (ATC)','Video'].includes(d.method)||
     !['Both directions','Primary direction','Secondary direction','One direction'].includes(d.direction)||
@@ -63,3 +141,4 @@ export function validateFieldCapture(type:string,payload:any,profile:string):str
  return integer(d.extent,1,4)&&integer(d.relevancy,1,4)&&integer(d.urgency,0,3)?
    null:'TMH19_DERU_REQUIRED';
 }
+

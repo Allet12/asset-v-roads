@@ -1,5 +1,6 @@
+import { AppAlert as Alert } from '../src/app-alert';
 ﻿import { useCallback, useRef, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Action, Card, Page, styles } from '../src/components';
 import { Entry } from '../src/assessment-flows';
