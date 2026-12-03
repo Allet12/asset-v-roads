@@ -19,7 +19,7 @@ export async function runAssessmentQueue(credential:QueueCredential,deps:QueueDe
    const current=await deps.asset(credential.token,item.data.assetId);if(current.capture_profile!==item.data.captureProfile)throw {status:409,code:'ASSET_PROFILE_CHANGED'};
    if(!await deps.active())break;
    const receipt=await deps.save(credential.token,item.data.submission!);
-   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receipt.id)||receipt.status!=='Staged')throw new Error('The server did not acknowledge the staged observation.');
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receipt.id)||receipt.status!==(item.data.captureType==='ROAD_SURFACE_REASSESSMENT'?'Delivered':'Staged'))throw new Error('The server did not acknowledge the matching field submission.');
    await deps.write(credential.owner,item.id,{...item.data,state:'Received',receipt:receipt.id,message:'Matching server receipt received.',updatedAt:new Date(now).toISOString()},item.generation);sent++;
   }catch(error){const issue=error as {status?:number;code?:string;message?:string};const state=queueOutcome(issue);const message=issue.code||issue.message||'Receipt is uncertain. Same frozen submission retained.';
    try{await deps.write(credential.owner,item.id,{...item.data,state,message,updatedAt:new Date(now).toISOString()},item.generation);}catch{/* Another sync may have stored a newer acknowledged generation; never overwrite it. */}
