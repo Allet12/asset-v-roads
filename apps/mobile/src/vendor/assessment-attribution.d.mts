@@ -1,0 +1,1 @@
+export function assessmentAttribution(record:unknown):{assessmentReference:string|null;assessorUserId:string|null;assessorName:string|null;assessorDisplay:string;capturedAt:string|null;savedAt:string|null};

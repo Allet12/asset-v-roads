@@ -101,7 +101,7 @@ export function roadForRrams(a){
  if(!name||placeholder(name)||name.length>150)issues.push('Road name is missing or exceeds 150 characters');
  if(!municipality||placeholder(municipality)||municipality.length>150)issues.push('Municipality is missing or exceeds 150 characters');
  if(!['Paved','Gravel'].includes(surface))issues.push('Road surface must be explicitly observed as Paved or Gravel');
- const subtypes=surface==='Gravel'?['Earth','Ashfield','Reflect','Lock']:surface==='Paved'?['Block Paved','Flex Pave','Concrete']:[];
+ const subtypes=surface==='Gravel'?['Gravel Road','Earth Road','Earth','Ashfield','Reflect','Lock']:surface==='Paved'?['Flexible Pavement','Block pavement','Concrete pavement','Block Paved','Flex Pave','Concrete']:[];
  if(surfaceSubtype&&!subtypes.includes(surfaceSubtype))issues.push('Road surface subtype does not match Paved or Gravel');
  if(length===null||length<=0||length>1000)issues.push('Measured length must be greater than 0 and at most 1,000 km');
  if(width===null||width<=0||width>100)issues.push('Measured carriageway width must be greater than 0 and at most 100 m');
@@ -130,7 +130,7 @@ export function networkDisplayRow(a,check){
  const geometry=m.geometry===null||m.geometry===undefined?'':typeof m.geometry==='string'?m.geometry:JSON.stringify(m.geometry);
  const v=check?.row||roadForRrams(a).row;
  return [v.id,a.name,v.municipality,m.ward??'',m.village??'',m.roadSurface??'',m.roadSurfaceSubtype??'',
-   m.lengthKm??(n(m.startKm)!==null&&n(m.endKm)!==null&&n(m.endKm)>n(m.startKm)?n(m.endKm)-n(m.startKm):''),
+   m.lengthKm??'', // measured GPS distance only; chainage is a separate source field
    m.widthM??'',m.startKm??'',m.endKm??'',m.functionalClass??'',
    m.classification??'',m.proclaimed??'',a.serial==='—'?'':a.serial,
    m.legacyRegisterId??'',a.state??'',m.registerSource??'Asset V',
@@ -153,6 +153,66 @@ function batches(header,rows,slug,maxRows=RRAMS_CSV_MAX_ROWS,spreadsheetSafe=fal
  flush();
  return files;
 }
+
+// Authoritative Inventory export. The human-readable files deliberately use
+// different column contracts from the strict create-only RRAMS import CSV.
+// Keep the true Asset V record identity and all observed metadata. Never
+// fabricate unrecorded GPS length, location or engineering approval.
+export const INVENTORY_ROAD_COLUMNS=Object.freeze([
+ 'Asset V record UUID','Asset V road tag',...NETWORK_DISPLAY_COLUMNS
+]);
+export const INVENTORY_STRUCTURE_COLUMNS=Object.freeze([
+ 'Asset V record UUID','Structure ID','Structure description','Asset class',
+ 'Municipality','Ward','Village or settlement','Related road asset UUID',
+ 'Structure type','Road reference','Location description','Road authority',
+ 'Verification state','Recorded condition','GPS latitude (WGS84)',
+ 'GPS longitude (WGS84)','Recorded length (km)','Recorded width (m)',
+ 'Register owner','Record revision'
+]);
+export function inventoryStructureRow(a){
+ const m=metaOf(a);
+ return [a.id??'',a.tag??'',a.name??'',a.cls==='Unclassified'?'':a.cls??'',
+   m.municipality??'',m.ward??'',m.village??'',a.parentAssetId??m.parentRoadId??'',
+   m.structureType??'',a.serial==='—'?'':a.serial??'',a.location==='Area name not recorded'?'':a.location??'',
+   a.custodian==='Unassigned'?'':a.custodian??'',a.state??'',a.condition??'',
+   a.lat??'',a.lon??'',m.lengthKm??'',m.widthM??'',
+   m.registerSource??'Asset V',a.revision??''];
+}
+export function buildInventoryRegisterFiles(assets,{exportedAt=new Date().toISOString()}={}){
+ if(!Array.isArray(assets)||!assets.length)throw Error('EMPTY_AUTHORISED_REGISTER');
+ const roads=[],structures=[];
+ for(const a of assets){
+   if(a?.profile==='road-linear')roads.push(a);
+   else if(a?.profile==='civil-structure')structures.push(a);
+   else throw Error('UNEXPECTED_REGISTER_PROFILE');
+ }
+ const roadChecks=roads.map(roadForRrams);
+ // The preflight status reports evidence readiness; it does not exclude a
+ // road from the *human-readable* inventory.
+ const roadRows=roads.map((a,i)=>[a.id??'',a.tag??'',...networkDisplayRow(a,roadChecks[i])]);
+ const roadFiles=roadRows.length?batches(INVENTORY_ROAD_COLUMNS,roadRows,'road-register',5000,true):
+   [{name:'road-register-001.csv',bytes:encoder.encode(formatCsv([INVENTORY_ROAD_COLUMNS],{spreadsheetSafe:true}))}];
+ const structureRows=structures.map(inventoryStructureRow);
+ const structureFiles=structureRows.length?batches(INVENTORY_STRUCTURE_COLUMNS,structureRows,'structures-register',5000,true):
+   [{name:'structures-register-001.csv',bytes:encoder.encode(formatCsv([INVENTORY_STRUCTURE_COLUMNS],{spreadsheetSafe:true}))}];
+ const entries=[...roadFiles,...structureFiles];
+ const manifest={
+  format:'ASSET_V_ROADS_INVENTORY_REGISTER_V1',
+  exportedAt,source:'Asset V Roads',scope:'Authorised institutional road and structure register',
+  totalRecords:assets.length,roadSegments:roads.length,structures:structures.length,
+  roadRecordsRequiringRramsPreflightReview:roadChecks.filter(c=>c.issues.length).length,
+  columns:{roads:[...INVENTORY_ROAD_COLUMNS],structures:[...INVENTORY_STRUCTURE_COLUMNS]},
+  files:entries.map(e=>({name:e.name,bytes:e.bytes.length})),
+  notes:[
+   'The road and structure files are UTF-8 Excel-compatible CSV with CRLF line endings and protected spreadsheet text.',
+   'Measured length (km) comes only from recorded lengthKm. Chainage is exported in separate columns and never substituted for measured distance.',
+   'Blank cells mean unrecorded data; no GPS, engineering approval, VCI/VGI or maintenance outcome is inferred.',
+   'These are human-readable inventory exports. RRAMS import requires the separate validated RRAMS-compatible package in Road Reports.'
+  ]
+ };
+ return {entries,manifest};
+}
+
 export function buildRramsCsvPackage(assets,{exportedAt=new Date().toISOString()}={}){
  const valid=[],issues=[],checks=new Map(),ids=new Map();
  for(const a of assets){

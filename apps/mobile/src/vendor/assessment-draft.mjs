@@ -1,5 +1,7 @@
 /* RiskGrid TMH9 catalogue adapter for Asset V Roads. No scoring or engineering approval. */
 import {ITEMS,CHOICES,ratingToObservation,attributeProblems} from './tmh9-catalog.mjs';
+import {assessmentCataloguePolicy,isRoadSurfaceSubtype,EARTH_NOT_APPLICABLE_RATINGS,EARTH_NOT_APPLICABLE_ATTRIBUTES} from './assessment-surface-types.mjs';
+import {validateRoadContext} from './tmh9-complete-record.mjs';
 export const DRAFT_FORMAT='RISKGRID_TMH9_VISUAL_DRAFT_V1';
 export const DRAFT_CAPTURE_TYPE='TMH9_VISUAL_DRAFT';
 export const descriptor=surface=>({items:ITEMS[surface]||[],choices:CHOICES[surface]||[]});
@@ -8,9 +10,11 @@ export function validateRoadDraft(d){
  const bad=[];
  if(!d||typeof d!=='object'||Array.isArray(d))return ['Invalid assessment'];
  if(d.format!==DRAFT_FORMAT)bad.push('Invalid format');
+ bad.push(...validateRoadContext(d.roadContext));
  if(!ITEMS[d.surface])bad.push('Invalid road surface');
+ if(d.surfaceSubtype!==undefined&&!isRoadSurfaceSubtype(d.surface,d.surfaceSubtype))bad.push('Invalid road surface subtype');
  if(typeof d.observedAt!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d.observedAt)||Number.isNaN(Date.parse(d.observedAt))||d.observedAt>new Date().toISOString().slice(0,10))bad.push('Observed date is invalid');
- if(typeof d.notes!=='string'||d.notes.trim().length<10||d.notes.length>2000)bad.push('Provide a factual observation of 10 to 2000 characters');
+ if(d.notes!=null&&(typeof d.notes!=='string'||d.notes.length>2000))bad.push('Field notes must be text of at most 2000 characters');
  const a=parseNumber(d.startKm),b=parseNumber(d.endKm);
  if((a===null)!==(b===null)||a!==null&&(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||b>1000))bad.push('Invalid segment boundaries');
  if(!Array.isArray(d.ratings)||d.ratings.length>40)bad.push('Invalid ratings list');
@@ -29,9 +33,18 @@ export function validateRoadDraft(d){
   if(Object.values(d.attributes).some(v=>typeof v!=='string'||v.length>30))bad.push('Invalid attribute value');
   else bad.push(...attributeProblems(d.surface,d.attributes));
  }
+ const policy=assessmentCataloguePolicy(d.surface,d.surfaceSubtype);
+ if(policy==='notes-only'){
+  if(Array.isArray(d.ratings)&&d.ratings.length)bad.push('Block and concrete pavement require an approved distress catalogue; record notes and evidence only');
+  if(d.attributes&&typeof d.attributes==='object'&&Object.keys(d.attributes).length)bad.push('Block and concrete pavement coded ratings are not commissioned');
+ }
+ if(policy==='earth'){
+  if(Array.isArray(d.ratings)&&d.ratings.some(x=>EARTH_NOT_APPLICABLE_RATINGS.includes(x?.code)))bad.push('Gravel material ratings do not apply to earth roads');
+  if(d.attributes&&typeof d.attributes==='object'&&Object.keys(d.attributes).some(x=>EARTH_NOT_APPLICABLE_ATTRIBUTES.includes(x)))bad.push('Gravel material factors do not apply to earth roads');
+ }
  return bad;
 }
-export function buildRoadDraft({surface,observedAt,startKm=null,endKm=null,notes,observations={},attributes={}}){
+export function buildRoadDraft({surface,surfaceSubtype=null,observedAt,startKm=null,endKm=null,notes,observations={},attributes={},roadContext=undefined}){
  const ratings=[];
  for(const item of ITEMS[surface]||[]){const r=observations[item.code];if(!r)continue;
   if(item.kind==='de'){
@@ -43,5 +56,7 @@ export function buildRoadDraft({surface,observedAt,startKm=null,endKm=null,notes
   }
  }
  const draft={format:DRAFT_FORMAT,surface,observedAt,startKm:parseNumber(startKm),endKm:parseNumber(endKm),notes:String(notes||'').trim(),ratings,attributes};
+ if(surfaceSubtype)draft.surfaceSubtype=surfaceSubtype;
+ if(roadContext!==undefined)draft.roadContext=roadContext;
  const errors=validateRoadDraft(draft);if(errors.length){const err=new Error(errors[0]);err.details=errors;throw err}return draft;
 }
