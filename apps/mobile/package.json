@@ -1,6 +1,6 @@
 {
   "name": "asset-v-roads-mobile",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "main": "./index.js",
   "scripts": {
@@ -11,26 +11,27 @@
     "typecheck": "tsc --noEmit",
     "release:check": "node scripts/release-check.mjs",
     "transform:check": "node scripts/transform-check.cjs",
-    "test": "node --test tests/api.test.mjs tests/map-geometry.test.mjs tests/workflows.test.mjs tests/rrams.test.mjs tests/assignments.test.mjs tests/assessments.test.mjs tests/workspace.test.mjs tests/notebook-journal.test.mjs tests/parity.test.mjs tests/web-offline.test.mjs tests/native-offline.test.mjs tests/android-startup.test.mjs",
+    "test": "node --test tests/api.test.mjs tests/map-geometry.test.mjs tests/workflows.test.mjs tests/rrams.test.mjs tests/assignments.test.mjs tests/assessments.test.mjs tests/workspace.test.mjs tests/notebook-journal.test.mjs tests/parity.test.mjs tests/web-offline.test.mjs tests/native-offline.test.mjs tests/android-startup.test.mjs tests/automatic-offline.test.mjs tests/metro-compat.test.mjs tests/network-length-summary.test.mjs tests/website-refresh.test.mjs tests/gis-detail-parity.test.mjs tests/surface-navigation.test.mjs tests/website-replica.test.mjs tests/assessor-history.test.mjs tests/inventory-parity.test.mjs tests/road-reassessment.test.mjs tests/same-as-previous.test.mjs tests/dashboard-layout.test.mjs tests/field-track.test.mjs tests/website-workflow-continuation.test.mjs tests/notebook-backup.test.mjs tests/offline-session.test.mjs tests/offline-road-pack.test.mjs tests/road-metadata-queue.test.mjs",
     "upgrade:sdk58": "npm install expo@^58.0.0 && expo install --fix && npx --yes expo-doctor && npm run typecheck",
     "export:web": "expo export --platform web && node scripts/prepare-web-offline.mjs"
   },
   "dependencies": {
     "@noble/hashes": "^1.8.0",
-    "expo": "~58.0.25",
+    "@sentry/react-native": "~8.28.0",
+    "expo": "~58.1.0",
     "expo-background-task": "~58.0.13",
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
-    "expo-crypto": "~58.0.8",
+    "expo-crypto": "~58.0.9",
     "expo-document-picker": "~58.0.5",
     "expo-file-system": "~58.0.13",
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
-    "expo-location": "~58.0.22",
+    "expo-location": "~58.0.23",
     "expo-print": "~58.0.9",
-    "expo-router": "~58.0.31",
+    "expo-router": "~58.0.33",
     "expo-secure-store": "~58.0.3",
-    "expo-sharing": "~58.0.23",
+    "expo-sharing": "~58.0.24",
     "expo-status-bar": "~58.0.5",
     "expo-task-manager": "~58.0.14",
     "react": "19.3.0",
@@ -40,8 +41,7 @@
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",
     "react-native-web": "^0.21.0",
-    "react-native-webview": "14.0.1",
-    "@sentry/react-native": "~8.28.0"
+    "react-native-webview": "14.0.1"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",

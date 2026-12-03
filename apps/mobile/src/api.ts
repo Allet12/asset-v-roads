@@ -1,4 +1,5 @@
 import { mutationsBlocked } from './preview-policy.ts';
+import {invalidateRemoteCache} from './remote-cache.ts';
 import { applyRegisterFilters } from './register-fields.ts';
 import { createSpatialApi } from './spatial-api.ts';
 import { ApiError } from './api-error.ts';
@@ -13,6 +14,7 @@ export type Road = {
   condition: string; status: string; verification_status: string;
   verification_confidence: number | null; revision: number | null;
   domain_metadata: Record<string, unknown>;
+  serial_number?:string|null; current_custodian_name?:string|null;carrying_value?:number|null;risk_score?:number|null;risk_band?:string|null;last_latitude?:number|null;last_longitude?:number|null;
   asset_class_id: string | null; department_id: string | null; location_id: string | null;
   asset_class_name: string | null; department_name: string | null; current_location_name: string | null;
 };
@@ -37,7 +39,7 @@ export function errorMessage(error: unknown): string {
     ASSIGNMENTS_UNAVAILABLE: 'Assignments are temporarily unavailable. Try again shortly.',
     SELF_APPROVAL_BLOCKED: 'A different authorised reviewer must decide this record.',
     REVIEW_NOTE_REQUIRED: 'Enter a factual review note of at least 10 characters.',
-    AMENDMENT_REASON_REQUIRED: 'Enter an amendment reason of 5â€“500 characters.',
+    AMENDMENT_REASON_REQUIRED: 'Enter an amendment reason of 5-500 characters.',
     CAPTURE_CHANGED_RELOAD: 'This capture changed. Reload the latest version before amending.',
     CAPTURE_NOT_EDITABLE_AFTER_DELIVERY: 'This record has left staging and cannot be amended.',
     NO_AMENDMENT_CHANGES: 'Change at least one observation before saving an amendment.',
@@ -61,7 +63,7 @@ export function errorMessage(error: unknown): string {
     NOT_FOUND: 'This road is no longer available to your account.',
     NETWORK: 'Cannot reach the server. Check your internet connection and try again.',
     TIMEOUT: 'The server took too long to respond. Please try again.',
-    INVALID_ROAD_SEARCH: 'Use 2ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ80 letters, numbers, spaces, dots, slashes, underscores or hyphens.',
+    INVALID_ROAD_SEARCH: 'Use 2-80 letters, numbers, spaces, dots, slashes, underscores or hyphens.',
     INVALID_EMAIL: 'Enter a valid email address.',
     PASSWORD_REQUIRED: 'Enter your password.',
     INVALID_RESPONSE: 'The server returned an unexpected response. Please try again.',
@@ -70,7 +72,7 @@ export function errorMessage(error: unknown): string {
     HASH_MISMATCH: 'The uploaded file did not match its original hash. It was not accepted.',
     EVIDENCE_REQUIRED: 'Attach original evidence before submitting.',
     CURRENT_PASSWORD_INVALID: 'Your current password is incorrect.',
-    PASSWORD_TOO_SHORT: 'Choose a new password of 12ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ128 characters.',
+    PASSWORD_TOO_SHORT: 'Choose a new password of 12-128 characters.',
     UPLOAD_FAILED: 'Evidence upload could not be confirmed. Retry the existing upload before submitting.',
   };
   return messages[error.code] ?? (error.status === 403 ? messages.FORBIDDEN : 'The request could not be completed. Please try again.');
@@ -108,6 +110,7 @@ function road(value: unknown): Road {
     condition: string(v.condition), status: string(v.status), verification_status: string(v.verification_status),
     verification_confidence: nullableNumber(v.verification_confidence), revision: nullableNumber(v.revision),
     domain_metadata: object(v.domain_metadata),
+    serial_number:optionalString(v.serial_number),current_custodian_name:optionalString(v.current_custodian_name),carrying_value:nullableNumber(v.carrying_value),risk_score:nullableNumber(v.risk_score),risk_band:optionalString(v.risk_band),last_latitude:nullableNumber(v.last_latitude),last_longitude:nullableNumber(v.last_longitude),
     asset_class_id: optionalString(v.asset_class_id), department_id: optionalString(v.department_id), location_id: optionalString(v.location_id),
     asset_class_name: optionalString(v.asset_class_name), department_name: optionalString(v.department_name), current_location_name: optionalString(v.current_location_name),
   };
@@ -127,7 +130,17 @@ export function validateSearch(query: string): string {
 
 export function createApi(config: { baseUrl: string; publicKey: string }, fetcher: typeof fetch = fetch) {
   const base = config.baseUrl.replace(/\/$/, '');
+  const applicationRequests=new Map<string,Promise<unknown>>();
   async function request(path: string, token?: string, body?: unknown, signal?: AbortSignal, method?: 'PATCH' | 'PUT'): Promise<unknown> {
+    if(path==='/api/app'&&token&&body===undefined&&!method){
+      const existing=applicationRequests.get(token);
+      if(existing)return existing.then(value=>{if(signal?.aborted)throw new Error('Request cancelled');return value;});
+      const pending:Promise<unknown>=performRequest(path,token,body,signal,method).finally(()=>{if(applicationRequests.get(token)===pending)applicationRequests.delete(token);});
+      applicationRequests.set(token,pending);return pending;
+    }
+    return performRequest(path,token,body,signal,method);
+  }
+  async function performRequest(path: string, token?: string, body?: unknown, signal?: AbortSignal, method?: 'PATCH' | 'PUT'): Promise<unknown> {
     if(mutationsBlocked()&&(body!==undefined||method)&&path!=='/api/auth/logout')throw new ApiError('ROLE_PREVIEW_READ_ONLY',403);
     if (!base.startsWith('https://') || !config.publicKey) throw new ApiError('CONFIGURATION');
     const controller = new AbortController();
@@ -147,6 +160,7 @@ export function createApi(config: { baseUrl: string; publicKey: string }, fetche
         const code = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>).error : undefined;
         throw new ApiError(response.status === 401 && token ? 'UNAUTHENTICATED' : typeof code === 'string' ? code : 'REQUEST_FAILED', response.status);
       }
+      if(body!==undefined||method)invalidateRemoteCache();
       return value;
     } catch (error) {
       if (error instanceof ApiError) throw error;
@@ -168,9 +182,9 @@ export function createApi(config: { baseUrl: string; publicKey: string }, fetche
       if (!sessionToken) throw new ApiError('INVALID_RESPONSE');
       return { sessionToken, user: user(value.user) };
     },
-    async assignments(token: string, offset = 0, status: AssignmentStatus | '' = '', signal?: AbortSignal) {
+    async assignments(token: string, offset = 0, status: AssignmentStatus | '' = '', signal?: AbortSignal, mine=true) {
       if (!Number.isInteger(offset) || offset < 0 || (status && !assignmentStatuses.includes(status))) throw new ApiError('INVALID_ASSIGNMENT_STATUS');
-      const query = new URLSearchParams({ mine: '1', limit: String(PAGE_SIZE), offset: String(offset) });
+      const query = new URLSearchParams({ mine: mine?'1':'0', limit: String(PAGE_SIZE), offset: String(offset) });
       if (status) query.set('status', status);
       const result = object(await request('/api/road-field-assignments?' + query, token, undefined, signal));
       if (!Array.isArray(result.items) || !Number.isInteger(result.total) || Number(result.total) < 0 || result.offset !== offset || result.limit !== PAGE_SIZE || result.items.length > PAGE_SIZE) throw new ApiError('INVALID_RESPONSE');
@@ -183,10 +197,10 @@ export function createApi(config: { baseUrl: string; publicKey: string }, fetche
       return result;
     },
     async saveAssessment(token: string, input: {assetId:string;captureProfile:string;captureType:string;payload:Record<string,unknown>;evidenceIds:string[];idempotencyKey:string}, signal?:AbortSignal) {
-      if (!['TMH9_VISUAL_DRAFT','TRAFFIC_COUNT','ROAD_SIGN','TMH19_STRUCTURE_INSPECTION'].includes(input.captureType)) throw new ApiError('INVALID_RESPONSE');
+      if (!['TMH9_VISUAL_DRAFT','TRAFFIC_COUNT','ROAD_SIGN','TMH19_STRUCTURE_INSPECTION','ROAD_STATUS_REASSESSMENT','ROAD_SURFACE_REASSESSMENT'].includes(input.captureType)) throw new ApiError('INVALID_RESPONSE');
       const value=object(await request('/api/domain-captures',token,{...input,assetNature:'Immovable',schemaVersion:input.captureType==='TMH9_VISUAL_DRAFT'?'riskgrid-tmh9-draft-v1':'assetv-field-v1',queueDelivery:false},signal));
       const capture=object(value.capture);
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(string(capture.id)) || capture.asset_id!==input.assetId || capture.capture_type!==input.captureType || capture.idempotency_key!==input.idempotencyKey || capture.status!=='Staged' || value.delivery!=null) throw new ApiError('INVALID_RESPONSE');
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(string(capture.id)) || capture.asset_id!==input.assetId || capture.capture_type!==input.captureType || capture.idempotency_key!==input.idempotencyKey || (input.captureType==='ROAD_SURFACE_REASSESSMENT'?capture.status!=='Delivered'||!value.rramsSync||typeof value.rramsSync!=='object':capture.status!=='Staged') || value.delivery!=null) throw new ApiError('INVALID_RESPONSE');
       return {id:string(capture.id),status:string(capture.status)};
     },
     async evidenceDownload(token:string,id:string,assetId:string,signal?:AbortSignal){
@@ -296,14 +310,14 @@ export function createApi(config: { baseUrl: string; publicKey: string }, fetche
       if (typeof receipt.id !== 'string' || receipt.asset_id !== assetId || receipt.status !== 'Pending') throw new ApiError('INVALID_RESPONSE');
       return receipt;
     },
-    async roads(token: string, query: string, offset: number, signal?: AbortSignal, filters: {profile?:string;municipality?:string;ward?:string;surface?:string} = {}): Promise<RoadPage> {
+    async roads(token: string, query: string, offset: number, signal?: AbortSignal, filters: {profile?:string;municipality?:string;ward?:string;surface?:string;subtype?:string;verification?:string} = {},pageSize:25|100=PAGE_SIZE): Promise<RoadPage> {
       const q = validateSearch(query);
-      if (!Number.isSafeInteger(offset) || offset < 0) throw new ApiError('INVALID_ROAD_SEARCH');
-      const params = new URLSearchParams({ q, limit: String(PAGE_SIZE), offset: String(offset) });
+      if (![25,100].includes(pageSize)||!Number.isSafeInteger(offset) || offset < 0) throw new ApiError('INVALID_ROAD_SEARCH');
+      const params = new URLSearchParams({ q, limit: String(pageSize), offset: String(offset) });
       applyRegisterFilters(params,filters);
       const value = object(await request('/api/assets?' + params, token, undefined, signal));
-      if (!Array.isArray(value.items) || value.items.length > PAGE_SIZE || !Number.isSafeInteger(value.total) || Number(value.total) < 0 || value.limit !== PAGE_SIZE || value.offset !== offset) throw new ApiError('INVALID_RESPONSE');
-      return { items: value.items.map(road), total: Number(value.total), limit: PAGE_SIZE, offset };
+      if (!Array.isArray(value.items) || value.items.length > pageSize || !Number.isSafeInteger(value.total) || Number(value.total) < 0 || value.limit !== pageSize || value.offset !== offset) throw new ApiError('INVALID_RESPONSE');
+      return { items: value.items.map(road), total: Number(value.total), limit: pageSize, offset };
     },
     async road(token: string, id: string, signal?: AbortSignal) {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new ApiError('NOT_FOUND', 404);

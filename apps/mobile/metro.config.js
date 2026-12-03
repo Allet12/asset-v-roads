@@ -1,2 +1,3 @@
 ﻿const { getSentryExpoConfig } = require('@sentry/react-native/metro');
-module.exports = getSentryExpoConfig(__dirname);
+const { withSentryRouterCompat } = require('./scripts/sentry-router-compat.cjs');
+module.exports = withSentryRouterCompat(getSentryExpoConfig(__dirname), __dirname);

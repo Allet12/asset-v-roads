@@ -2,13 +2,18 @@
   "expo": {
     "name": "Asset V Roads",
     "slug": "assetvroads",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "scheme": "assetvroads",
-    "orientation": "portrait",
+    "orientation": "default",
     "userInterfaceStyle": "light",
     "plugins": [
       "expo-router",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Use Face ID to unlock your saved Asset V Roads fieldwork."
+        }
+      ],
       [
         "expo-camera",
         {
@@ -25,14 +30,21 @@
         "NSLocationWhenInUseUsageDescription": "Record field GPS and reported accuracy for road observations when you request it.",
         "ITSAppUsesNonExemptEncryption": false
       },
-      "bundleIdentifier": "com.assetvroads.app"
+      "bundleIdentifier": "com.assetvroads.app",
+      "icon": "./assets/brand/app-icon.png"
     },
     "web": {
       "bundler": "metro",
-      "output": "single"
+      "output": "single",
+      "favicon": "./public/favicon.png"
     },
     "android": {
-      "package": "com.assetvroads.app"
+      "package": "com.assetvroads.app",
+      "icon": "./assets/brand/app-icon.png",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand/adaptive-foreground.png",
+        "backgroundColor": "#ffffff"
+      }
     },
     "extra": {
       "router": {
@@ -43,6 +55,7 @@
       "eas": {
         "projectId": "b6a41823-14c2-4fa4-aee7-cffa9c6beb12"
       }
-    }
+    },
+    "icon": "./assets/brand/app-icon.png"
   }
 }
