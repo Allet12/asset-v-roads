@@ -11,6 +11,7 @@ import RecordedRoadMap from './recorded-road-map';
 import { parseRoadGeometry } from './map-geometry';
 import { AssetActions } from './asset-actions';
 import { LifecycleActions } from './lifecycle-actions';
+import {Asset360LinkedRecords} from './asset360-linked-records';
 
 const tabs = ['Overview', 'Control Risk', 'Financial', 'Custody', 'Location', 'Map', 'Verification', 'Maintenance', 'Loss / Disposal', 'Documents', 'History'] as const;
 type Tab = typeof tabs[number];
@@ -44,31 +45,36 @@ function RecordedList({ token, id, section }: { token: string; id: string; secti
     {section === 'financial' && <Text style={styles.body}>Up to 50 recent depreciation runs are returned. Values are recorded amounts; mobile does not calculate depreciation.</Text>}
   </>;
 }
-export function Asset360View({ asset, token, summary, onChanged }: { asset: Asset360; token: string; summary: Road | null; onChanged: () => void }) {
-  const [tab, setTab] = useState<Tab>('Overview');
+export function Asset360View({ asset, token, summary, onChanged, initialTab='Overview',readOnly=false }: { asset: Asset360; token: string; summary: Road | null; onChanged: () => void; initialTab?:Tab;readOnly?:boolean }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const loadDocuments = useCallback((signal: AbortSignal) => api.assetRecords(token, asset.id, 'documents', signal), [token, asset.id]);
   const documents = useRemote(JSON.stringify([token, asset.id, 'documents']), token, loadDocuments);
+  const loadIssues=useCallback((signal:AbortSignal)=>api.issues(token,signal),[token]);
+  const issues=useRemote('issues',token,loadIssues);
+  const matchingIssues=issues.data?.filter(row=>(row.asset_id===asset.id||row.asset_tag===asset.asset_tag)&&String(row.status||'Open').toLowerCase()!=='resolved');
+  const exceptionCount=issues.data&&issues.data.length<1000?String(matchingIssues?.length||0):issues.data?'At least '+(matchingIssues?.length||0):issues.loading?'Loading...':'Unavailable';
   const labels = identity(asset, summary);
   const verifications = newest(asset.verifications);
   const lastVerified = verifications.find(record => String(record.status).toLowerCase() === 'verified');
   const position = useMemo(() => observedPosition(asset), [asset]);
   const confidence = asset.verification_confidence == null ? 'Not recorded' : asset.verification_confidence + '%';
-  const evidenceCount = documents.data ? String(documents.data.length) : documents.loading ? 'Loadingâ€¦' : 'Unavailable';
+  const evidenceCount = documents.data ? String(documents.data.length) : documents.loading ? 'Loading...' : 'Unavailable';
   const geometry = asset.domain_metadata.geometry;
   const hasGeometry = useMemo(() => parseRoadGeometry(geometry).lines.length > 0, [geometry]);
   const location = <Fields values={[
     ['Register location', labels.location], ['Municipality', asset.domain_metadata.municipality], ['Ward', asset.domain_metadata.ward], ['Village', asset.domain_metadata.village],
     ['Road centreline', hasGeometry ? 'Geometry recorded; independent verification required' : 'Not recorded'],
     ['Observed latitude', position ? position.latitude.toFixed(6) : 'Not recorded'], ['Observed longitude', position ? position.longitude.toFixed(6) : 'Not recorded'],
-    ['GPS accuracy', position?.accuracy == null ? 'Not recorded' : 'Â±' + position.accuracy + ' m'], ['GPS captured', date(position?.capturedAt)],
+    ['GPS accuracy', position?.accuracy == null ? 'Not recorded' : '+/-' + position.accuracy + ' m'], ['GPS captured', date(position?.capturedAt)],
   ]} />;
   return <>
+    {initialTab==='Map'&&tab==='Map'&&<Card title={asset.name+' map'}><RecordedRoadMap geometry={geometry} gps={position} title={asset.name}/></Card>}
     <View style={ui.hero}>
       <Text style={ui.kicker}>ASSET360</Text>
       <View style={ui.badge}><Text style={ui.badgeText}>{asset.verification_status.toUpperCase()}</Text></View>
       <Text accessibilityRole="header" style={ui.heroTitle}>{asset.name}</Text>
-      <Text style={ui.heroText}>{asset.asset_tag} Â· {labels.location}</Text>
-      <Text style={ui.heroText}>{labels.classification} Â· {labels.department}</Text>
+      <Text style={ui.heroText}>{asset.asset_tag} - {labels.location}</Text>
+      <Text style={ui.heroText}>{labels.classification} - {labels.department}</Text>
       <Text style={ui.confidence}>{confidence}</Text><Text style={ui.heroText}>verification confidence</Text>
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={ui.tabs} accessibilityLabel="Asset360 sections">
@@ -80,8 +86,8 @@ export function Asset360View({ asset, token, summary, onChanged }: { asset: Asse
           ['Asset tag', asset.asset_tag], ['Serial / VIN', text(asset.serial_number, 'None')],
           ['Custodian', text(asset.current_custodian_name, 'Unassigned')], ['Location', labels.location], ['Condition', asset.condition],
           ['Carrying value', money(asset.carrying_value)], ['Department', labels.department], ['Register state', asset.status],
-          ['Last verified', lastVerified ? date(lastVerified.captured_at) : verifications.length ? 'No completed verification returned' : 'Never verified'],
-          ['Evidence files', evidenceCount], ['Financial reconciliation', asset.financial_match_state], ['Open exceptions', 'Not available'],
+          ['Last verified', lastVerified ? date(lastVerified.captured_at) : readOnly?'Not available offline':verifications.length ? 'No completed verification returned' : 'Never verified'],
+          ['Evidence files', evidenceCount], ['Financial reconciliation', asset.financial_match_state], ['Open exceptions', exceptionCount],
           ['Surface', asset.domain_metadata.roadSurface], ['Functional class', asset.domain_metadata.functionalClass],
           ['Width (m)', asset.domain_metadata.widthM], ['Start chainage (km)', asset.domain_metadata.startKm], ['End chainage (km)', asset.domain_metadata.endKm],
         ]} />
@@ -94,7 +100,7 @@ export function Asset360View({ asset, token, summary, onChanged }: { asset: Asse
         <Fields values={[
           ['Recorded risk score', asset.risk_score], ['Recorded risk band', asset.risk_band], ['Verification confidence', confidence],
           ['Financial reconciliation', asset.financial_match_state], ['Custodian', text(asset.current_custodian_name, 'Unassigned')],
-          ['Observed GPS', position ? 'Recorded' : 'Not recorded'], ['Open exceptions', 'Not available'],
+          ['Observed GPS', position ? 'Recorded' : 'Not recorded'], ['Open exceptions', exceptionCount],
         ]} />
         <Text style={styles.body}>Risk values are supplied by the server. No mobile risk score is calculated. A missing exception count does not mean there are no exceptions.</Text>
       </>}
@@ -110,7 +116,7 @@ export function Asset360View({ asset, token, summary, onChanged }: { asset: Asse
       {tab === 'Custody' && <><Fields values={ [['Current custodian', text(asset.current_custodian_name, 'Unassigned')]] } /><RecordedList key="custody" token={token} id={asset.id} section="custody" /></>}
       {tab === 'Location' && location}
       {tab === 'Map' && <>
-        <RecordedRoadMap geometry={geometry} gps={position} title={asset.name} />
+        {initialTab!=='Map'&&<RecordedRoadMap geometry={geometry} gps={position} title={asset.name} />}
         {location}
       </>}
       {tab === 'Verification' && <>
@@ -144,22 +150,23 @@ export function Asset360View({ asset, token, summary, onChanged }: { asset: Asse
         <Text style={styles.body}>The service returns up to 100 recent audit events; this may not be the complete history.</Text>
       </>}
     </Card>
-    <Card title="Asset actions">
+    {!readOnly&&(tab==='Overview'||tab==='History')&&<Asset360LinkedRecords key={token+asset.id} asset={asset} token={token}/>}
+    {!readOnly&&<Card title="Asset actions">
       <OriginalEvidence assetId={asset.id}/><Link href={{pathname:"/register-asset",params:{id:asset.id}}} style={styles.link}>Edit permitted asset fields</Link><AssetActions asset={asset} onChanged={onChanged} />
       <LifecycleActions asset={asset} onChanged={onChanged} />
-    </Card>
+    </Card>}
   </>;
 }
 function boolean(value: unknown) { return value === true ? 'Yes' : value === false ? 'No' : 'Not recorded'; }
 const ui = StyleSheet.create({
-  hero: { padding: 22, backgroundColor: '#133d35', borderRadius: 18, gap: 10 },
-  kicker: { color: '#bce4d5', fontWeight: '700', letterSpacing: 2, fontSize: 13 },
-  heroTitle: { color: '#fff', fontSize: 28, fontWeight: '700' }, heroText: { color: '#d8eae3', fontSize: 15, lineHeight: 23 },
-  confidence: { color: '#fff', fontSize: 36, fontWeight: '700', marginTop: 8 },
+  hero: { padding: 26, backgroundColor: '#e8f8f3', borderRadius: 21, gap: 10, borderWidth:1,borderColor:'#cfe5e0' },
+  kicker: { color: '#08736f', fontWeight: '800', letterSpacing: 1.65, fontSize: 11 },
+  heroTitle: { color: '#10383a', fontSize: 28, fontWeight: '700' }, heroText: { color: '#506e72', fontSize: 13, lineHeight: 23 },
+  confidence: { color: '#146861', fontSize: 30, fontWeight: '700', marginTop: 8 },
   badge: { alignSelf: 'flex-start', backgroundColor: '#fff0cf', borderRadius: 6, padding: 8 }, badgeText: { color: '#604715', fontWeight: '700' },
-  tabs: { gap: 8, paddingVertical: 6 }, tab: { padding: 14, borderRadius: 9, backgroundColor: '#e4ece8', minHeight: 48, justifyContent: 'center' },
-  activeTab: { backgroundColor: '#17634f' }, tabText: { color: '#284c3f', fontWeight: '600', fontSize: 15 }, activeTabText: { color: '#fff' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 }, field: { flexGrow: 1, flexBasis: '44%', paddingVertical: 8 },
-  label: { color: '#60766b', fontSize: 13, marginBottom: 5 }, value: { color: '#133d35', fontSize: 16, lineHeight: 24, fontWeight: '600' },
-  record: { borderTopWidth: 1, borderColor: '#dce7e2', paddingVertical: 14 },
+  tabs: { gap: 22, paddingVertical: 6 }, tab: { paddingVertical: 14, paddingHorizontal:4, backgroundColor: '#fff', minHeight: 48, justifyContent: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  activeTab: { borderBottomColor:'#007f83' }, tabText: { color: '#526e70', fontWeight: '600', fontSize: 13 }, activeTabText: { color: '#007f83' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 }, field: { flexGrow: 1, flexBasis: '44%', padding:17,borderWidth:1,borderColor:'#e1ece8',borderRadius:15,backgroundColor:'#fff' },
+  label: { color: '#617b93', fontSize: 12, marginBottom: 5 }, value: { color: '#102a46', fontSize: 15, lineHeight: 24, fontWeight: '600' },
+  record: { borderTopWidth: 1, borderColor: '#e2e9f0', paddingVertical: 14 },
 });

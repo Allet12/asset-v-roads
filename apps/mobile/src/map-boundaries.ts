@@ -1,0 +1,2 @@
+import boundaries from './vendor/capricorn-boundaries.json';
+export function municipalityLines(){return boundaries.features.map(feature=>({feature:{id:'boundary:'+feature.properties.code,name:feature.properties.name,boundary:true},key:'boundary:'+feature.properties.code,coordinates:feature.geometry.coordinates[0].map(([longitude,latitude])=>({longitude,latitude})),style:{progress:'unknown',material:'other',outer:'#A855F7',inner:'#A855F7'}}));}
